@@ -418,3 +418,6 @@ openml_*.tex
 catboost_info/
 # Copy of the original library, regenerated with git archive (experimento-1/Results.md)
 experimento-1/baseline/
+
+# my doc
+docs/explanation-conceps/
