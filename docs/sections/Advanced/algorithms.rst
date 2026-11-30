@@ -44,6 +44,10 @@ and are selected with the ``algorithm`` parameter:
      - Generational GA with the variation step in C++/OpenMP (see :doc:`native`)
      - ``n_elites=2``, ``tournsize=3``, ``cxpb=0.5``, ``mutpb=0.8``, ``indpb=0.2``, ``sigma=0.3``, ``n_threads=0``
      - no
+   * - ``"native_de"``
+     - Differential Evolution rand/1/bin with trial generation in C++/OpenMP (see :doc:`native`)
+     - ``F=0.7``, ``CR=0.9``, ``n_threads=0``
+     - no
    * - ``"nsga2"``
      - NSGA-II: fitness (max) and a genome ``cost`` (min); see ``pareto_front()``
      - ``cost`` (required), ``cxpb=0.9``, ``indpb=0.2``, ``sigma=0.3``
