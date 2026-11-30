@@ -58,7 +58,11 @@ class Optimizer:
                  fitness_score=None, metrics=None, seed=random.randint(0, 1000000),
                  use_parallel=False, use_mlflow=False, disable_file_output=True,
                  early_stopping: bool = False, patience: int = 5, min_delta: float = 0.01,
-                 initial_params: list = None, include_default: bool = False):
+                 initial_params: list = None, include_default: bool = False,
+                 n_jobs: int = None, parallel_granularity: str = "auto",
+                 algorithm="ga", algorithm_params: dict = None, async_eval: bool = False,
+                 fidelity: float = None, promote_ratio: float = 1 / 3,
+                 surrogate: bool = False):
         """
         Creates object BaseOptimizer.
 
@@ -96,6 +100,22 @@ class Optimizer:
             List of hyperparameter dictionaries to seed the initial population with.
         include_default : bool, optional (default=False)
             If True, include an individual representing sklearn defaults in the initial population.
+        n_jobs : int, optional (default=None)
+            Number of worker processes for evaluation (joblib conventions, -1 = all CPUs).
+            None means all CPUs if use_parallel else sequential.
+        parallel_granularity : {"auto", "fold", "individual"}, optional (default="auto")
+            Parallel task unit: one task per (individual, CV fold) or per individual.
+        algorithm : str, SearchAlgorithm subclass or instance, optional (default="ga")
+            Search algorithm. "ga" is the original generational GA; any other value is built
+            with :func:`~mloptimizer.domain.optimization.algorithms.make_algorithm`
+            (built-ins: "random", "de", "cmaes", "pso", "steady_state", or a plugin name).
+        algorithm_params : dict, optional (default=None)
+            Keyword arguments for the algorithm class (not used with "ga").
+        async_eval : bool, optional (default=False)
+            Asynchronous (steady-state) evaluation without generation barrier. Requires an
+            algorithm with ``supports_async`` such as "steady_state".
+        fidelity, promote_ratio, surrogate : optional
+            Multi-fidelity screening, see :class:`~mloptimizer.domain.optimization.GeneticAlgorithm`.
         """
         from mloptimizer.domain.population import IndividualUtils
         # Model class
@@ -122,8 +142,23 @@ class Optimizer:
         self.mlopt_seed = seed
         self.set_mlopt_seed(seed)
 
-        # Parallel
-        self.use_parallel = use_parallel
+        # Parallel: un n_jobs explícito distinto de 1 también activa el modo paralelo (Tracker sin tqdm)
+        self.n_jobs = n_jobs
+        self.parallel_granularity = parallel_granularity
+        self.use_parallel = use_parallel or n_jobs not in (None, 1)
+
+        # Search algorithm
+        self.algorithm = algorithm
+        self.algorithm_params = algorithm_params
+        self.async_eval = async_eval
+        self.fidelity = fidelity
+        self.promote_ratio = promote_ratio
+        self.surrogate = surrogate
+        if algorithm == "ga":
+            if algorithm_params:
+                raise ValueError("algorithm_params is not used with algorithm='ga'; use the genetic params")
+            if async_eval:
+                raise ValueError("async_eval=True needs an asynchronous algorithm such as 'steady_state'")
 
         # mlflow
         self.use_mlflow = use_mlflow
@@ -296,6 +331,8 @@ class Optimizer:
                 'patience': self.patience if self.early_stopping else None,
                 'min_delta': self.min_delta if self.early_stopping else None,
                 'use_parallel': self.use_parallel,
+                'n_jobs': self.n_jobs,
+                'parallel_granularity': self.parallel_granularity,
                 'n_evolvable_params': len(self.hyperparam_space.evolvable_hyperparams),
                 'evolvable_params': list(self.hyperparam_space.evolvable_hyperparams.keys()),
             }
@@ -305,7 +342,7 @@ class Optimizer:
             tags = {
                 'estimator_class': self.estimator_class.__name__,
                 'mloptimizer_version': get_version(),
-                'optimization_algorithm': 'genetic_algorithm',
+                'optimization_algorithm': 'genetic_algorithm' if self.algorithm == "ga" else str(self.algorithm),
             }
             self.tracker.set_optimization_tags(tags)
 
@@ -324,8 +361,23 @@ class Optimizer:
                                                   evaluator=self.evaluator,
                                                   use_parallel=self.use_parallel,
                                                   maximize=is_classifier(self.estimator_class),
-                                                  estimator_class=self.estimator_class)
+                                                  estimator_class=self.estimator_class,
+                                                  n_jobs=self.n_jobs,
+                                                  parallel_granularity=self.parallel_granularity,
+                                                  fidelity=self.fidelity,
+                                                  promote_ratio=self.promote_ratio,
+                                                  surrogate=self.surrogate)
 
+
+        if self.algorithm != "ga":
+            from mloptimizer.domain.optimization.algorithms import make_algorithm
+            population, logbook, hof = self.genetic_algorithm.ask_tell_run(
+                make_algorithm(self.algorithm, self.algorithm_params),
+                population_size=population_size, n_generations=generations, n_elites=n_elites,
+                early_stopping=self.early_stopping, patience=self.patience, min_delta=self.min_delta,
+                initial_params=self.initial_params, include_default=self.include_default,
+                async_eval=self.async_eval)
+            return self._finish_optimization(logbook, hof)
 
         # Run genetic algorithm
         population, logbook, hof = self.genetic_algorithm.custom_run(population_size=population_size,
@@ -341,15 +393,9 @@ class Optimizer:
                                                                      initial_params=self.initial_params,
                                                                      include_default=self.include_default)
 
-        #self.runs.append(ga_runner)
-        #self.logbook = logbook
+        return self._finish_optimization(logbook, hof)
 
-        # self.populations = population
-        # self.populations.append([[ind, ind.fitness] for ind in population])
-
-        # Log and save results
-        # self._log_and_save_results(hof)
-
+    def _finish_optimization(self, logbook, hof):
         # Calculate final statistics
         best_fitness = hof[0].fitness.values[0] if hof else None
         total_evaluations = sum(record['nevals'] for record in logbook) if logbook else None

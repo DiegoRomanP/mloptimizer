@@ -47,6 +47,50 @@ class GeneticSearch(MetaEstimatorMixin, BaseEstimator):
     use_parallel : bool, optional (default=True)
         Whether to run the optimization in parallel. If True, parallel processing is enabled.
 
+    n_jobs : int or None, optional (default=None)
+        Number of worker processes used to evaluate individuals (joblib conventions,
+        -1 = all CPUs). None keeps the previous behaviour: all CPUs if ``use_parallel``
+        else sequential. Any value other than None/1 enables parallel evaluation.
+
+    parallel_granularity : {"auto", "fold", "individual"}, optional (default="auto")
+        Parallel task unit. "fold" runs one task per (individual, CV fold), which balances
+        the load better when the population is small; it needs ``cv`` with a deterministic
+        splitter. "auto" uses "fold" when possible and "individual" otherwise.
+
+    algorithm : str, SearchAlgorithm subclass or instance, optional (default="ga")
+        Search algorithm. "ga" is the original generational genetic algorithm (uses
+        cxpb, mutpb, tournsize, indpb, n_elites). Built-in ask/tell alternatives:
+        "random", "de" (Differential Evolution), "cmaes", "pso", "steady_state",
+        "mu_plus_lambda" ((μ+λ) / (μ,λ)) and "islands" (island model).
+        Third-party algorithms registered under the ``mloptimizer.algorithms`` entry
+        point group can be used by name. See
+        :mod:`mloptimizer.domain.optimization.algorithms`.
+
+    algorithm_params : dict or None, optional (default=None)
+        Keyword arguments for the algorithm class, e.g. ``{"F": 0.8, "CR": 0.9}`` for "de".
+
+    async_eval : bool, optional (default=False)
+        Asynchronous steady-state evaluation: a new candidate is generated as soon as any
+        worker finishes, with no generation barrier. Needs an algorithm that supports it
+        ("steady_state" or "random"). Results then depend on completion order, so they are
+        only reproducible with ``n_jobs=1``.
+
+    fidelity : float in (0, 1) or None, optional (default=None)
+        Multi-fidelity screening: each generation's new candidates are first evaluated on
+        this fraction of the rows and only the best ``promote_ratio`` are evaluated on the
+        full data (one successive-halving rung). Cuts evaluation time at the cost of
+        noisier selection. Not compatible with ``async_eval``.
+
+    promote_ratio : float in (0, 1], optional (default=1/3)
+        Fraction of candidates promoted to full fidelity when ``fidelity`` or ``surrogate``
+        is set.
+
+    surrogate : bool, optional (default=False)
+        Surrogate-assisted screening: candidates are ranked by a kNN regressor (native
+        C++/OpenMP kernel) fitted on the candidates evaluated so far, and only the top
+        ``promote_ratio`` plus a random 10% are trained. Not compatible with ``fidelity``
+        or ``async_eval``.
+
     cv : int, sklearn.model_selection.BaseCrossValidator, or None
         Cross-validation strategy:
         - int: number of splits (StratifiedKFold if classifier, else KFold)
@@ -141,7 +185,10 @@ class GeneticSearch(MetaEstimatorMixin, BaseEstimator):
                  early_stopping=False, patience=5, min_delta=0.01,
                  generations=20, population_size=20, cxpb=0.5, mutpb=0.8,
                  n_elites=3, tournsize=3, indpb=0.2,
-                 initial_params=None, include_default=True, verbose=0):
+                 initial_params=None, include_default=True, verbose=0,
+                 n_jobs=None, parallel_granularity="auto",
+                 algorithm="ga", algorithm_params=None, async_eval=False,
+                 fidelity=None, promote_ratio=1 / 3, surrogate=False):
         """Initialize the GeneticOptimizer with the necessary components."""
         # Configure logging based on verbose level
         self.verbose = verbose
@@ -149,7 +196,7 @@ class GeneticSearch(MetaEstimatorMixin, BaseEstimator):
         # Set the genetic algorithm parameters
         # If hyperparam_space not provided, use default for the estimator_class
         if hyperparam_space is None:
-            self.hyperparam_space = HyperparameterSpaceService.load_default_hyperparameter_space(
+            self.hyperparam_space = HyperparameterSpaceService().load_default_hyperparameter_space(
                 estimator_class)
         else:
             self.hyperparam_space = hyperparam_space
@@ -157,6 +204,14 @@ class GeneticSearch(MetaEstimatorMixin, BaseEstimator):
         self.estimator_class = estimator_class
         self.scoring = scoring
         self.use_parallel = use_parallel
+        self.n_jobs = n_jobs
+        self.parallel_granularity = parallel_granularity
+        self.algorithm = algorithm
+        self.algorithm_params = algorithm_params
+        self.async_eval = async_eval
+        self.fidelity = fidelity
+        self.promote_ratio = promote_ratio
+        self.surrogate = surrogate
         self.use_mlflow = use_mlflow
         self.disable_file_output = disable_file_output
 
@@ -379,7 +434,15 @@ class GeneticSearch(MetaEstimatorMixin, BaseEstimator):
             patience=self.patience,
             min_delta=self.min_delta,
             initial_params=self.initial_params,
-            include_default=self.include_default
+            include_default=self.include_default,
+            n_jobs=self.n_jobs,
+            parallel_granularity=self.parallel_granularity,
+            algorithm=self.algorithm,
+            algorithm_params=self.algorithm_params,
+            async_eval=self.async_eval,
+            fidelity=self.fidelity,
+            promote_ratio=self.promote_ratio,
+            surrogate=self.surrogate
         )
 
         # Start timing the optimization
@@ -549,6 +612,14 @@ class GeneticSearch(MetaEstimatorMixin, BaseEstimator):
             "seed": self.seed,
             "scoring": self.scoring,
             "use_parallel": self.use_parallel,
+            "n_jobs": self.n_jobs,
+            "parallel_granularity": self.parallel_granularity,
+            "algorithm": self.algorithm,
+            "algorithm_params": self.algorithm_params,
+            "async_eval": self.async_eval,
+            "fidelity": self.fidelity,
+            "promote_ratio": self.promote_ratio,
+            "surrogate": self.surrogate,
             "cv": self.cv,
             "use_mlflow": self.use_mlflow,
             "early_stopping": self.early_stopping,
@@ -621,6 +692,14 @@ class GeneticSearch(MetaEstimatorMixin, BaseEstimator):
             'seed': self.seed,
             'scoring': self.scoring,
             'use_parallel': self.use_parallel,
+            'n_jobs': self.n_jobs,
+            'parallel_granularity': self.parallel_granularity,
+            'algorithm': self.algorithm,
+            'algorithm_params': self.algorithm_params,
+            'async_eval': self.async_eval,
+            'fidelity': self.fidelity,
+            'promote_ratio': self.promote_ratio,
+            'surrogate': self.surrogate,
             'cv': self.cv,
             'use_mlflow': self.use_mlflow,
             'early_stopping': self.early_stopping,

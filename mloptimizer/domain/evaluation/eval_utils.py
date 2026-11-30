@@ -13,4 +13,6 @@ def make_crossval_eval(cv):
             for k in metric_results:
                 metric_results[k].append(fold_metrics[k])
         return {k: np.mean(metric_results[k]) for k in metric_results}
+    # El motor paralelo lo usa para repartir el trabajo por (individuo, fold)
+    eval_fn.cv = cv
     return eval_fn

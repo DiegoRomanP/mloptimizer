@@ -1,0 +1,17 @@
+---
+import Shell from '../components/Shell.astro';
+import Stage from '../components/Stage.astro';
+import Note from '../components/Note.astro';
+import Figure from '../components/Figure.astro';
+import Code from '../components/Code.astro';
+---
+<Shell slide="limites" phase="4" f={0.17} s={4.22} title="El hardware también pone techo">
+  <div class="grid items-start gap-8 lg:grid-cols-[1.4fr_1fr]">
+    <Stage scene="buildCurva" label="Speedup medido frente a hilos: el bosque nativo llega a 4.22 y el paso del GA nativo a 2.27 con 12 hilos, lejos de la recta ideal" args={{ pmax: 12, ymax: 12, curves: [{ f: 0.17, color: 'accent', text: 'f ≈ 0.17', at: 10 }, { f: 0.39, color: 'glow', text: 'f ≈ 0.39', at: 10 }], points: [{ p: 1, s: 1, color: 'accent' }, { p: 2, s: 1.71, color: 'accent' }, { p: 4, s: 2.56, color: 'accent' }, { p: 6, s: 3.13, color: 'accent' }, { p: 8, s: 3.72, color: 'accent' }, { p: 12, s: 4.22, color: 'accent', text: 'bosque 4.22×' }, { p: 2, s: 1.48, color: 'glow' }, { p: 4, s: 1.65, color: 'glow' }, { p: 6, s: 1.9, color: 'glow' }, { p: 8, s: 2.05, color: 'glow' }, { p: 12, s: 2.27, color: 'glow', text: 'GA 2.27×' }] }} />
+    <div class="flex flex-col gap-6">
+      <Note t="Una CPU híbrida">El i7-1355U tiene 2 núcleos de rendimiento con hyperthreading y 8 de eficiencia. Desde el tercer hilo entran núcleos más lentos.</Note>
+      <Figure value="68 GB/s" tone="glow">Métricas con 10⁷ filas y 12 hilos: cerca del límite de la memoria, no del cálculo</Figure>
+      <Note t="sklearn escala igual">Su bosque llega a 4.11× con 12 hilos. La ventaja del nativo es el algoritmo, no aprovechar mejor los núcleos.</Note>
+    </div>
+  </div>
+</Shell>

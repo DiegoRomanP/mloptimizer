@@ -1,0 +1,31 @@
+---
+import Shell from '../components/Shell.astro';
+import Stage from '../components/Stage.astro';
+import Note from '../components/Note.astro';
+import Figure from '../components/Figure.astro';
+const chip = 'inline-flex min-h-9 items-center rounded-full border border-line bg-ink/80 px-3 text-xs text-soft transition duration-200 ease-standard hover:-translate-y-0.5 hover:text-text active:translate-y-0 aria-pressed:border-accent aria-pressed:bg-accent/15 aria-pressed:text-accent motion-reduce:transition-none';
+const modes = [['migran', 'Con migración'], ['aisladas', 'Islas aisladas']];
+---
+<Shell slide="islas" phase="6" f={0.25} s={3.07} title="Islas MPI: comunicar es barato, repartir mal sale caro">
+  <div class="grid items-start gap-8 lg:grid-cols-[1fr_1.15fr]">
+    <Stage scene="buildIslas" h="h-[320px] sm:h-[380px]" label="Cuatro islas, una por rank MPI, en anillo; con migración, el mejor de cada isla viaja a la siguiente">
+      <div class="absolute left-3 top-3 flex flex-wrap gap-2">
+        {modes.map(([k, l]) => <button data-mode={k} aria-pressed={k === 'migran' ? 'true' : 'false'} class={chip}>{l}</button>)}
+      </div>
+    </Stage>
+    <div class="flex flex-col gap-6">
+      <div data-reveal>
+        <table class="figs">
+          <thead><tr><th>RF synth10k, 12 núcleos repartidos</th><th class="r">Tiempo</th><th class="r">Comunicación</th></tr></thead>
+          <tbody>
+            <tr><td>1 isla</td><td class="r">199 s</td><td class="r">–</td></tr>
+            <tr><td>2 islas</td><td class="r text-rose">271 s</td><td class="r">0.5 ms</td></tr>
+            <tr><td>4 islas</td><td class="r text-rose">306 s</td><td class="r">0.5 ms</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <Note t="Por qué tarda más">Cada isla tiene su propio pool: sus núcleos no pueden ayudar a la isla que va atrasada con los modelos caros. Un pool único reparte esa carga solo. En varios nodos, en cambio, las islas sí tienen sentido.</Note>
+      <Figure value="−5.99 → −1.88" tone="gold">Rastrigin, 4 islas: aisladas frente a migrar 5 genomas en cada generación (óptimo 0)</Figure>
+    </div>
+  </div>
+</Shell>

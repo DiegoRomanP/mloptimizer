@@ -1,0 +1,17 @@
+---
+import Shell from '../components/Shell.astro';
+import Stage from '../components/Stage.astro';
+import Note from '../components/Note.astro';
+import Figure from '../components/Figure.astro';
+import Code from '../components/Code.astro';
+---
+<Shell slide="medir" phase="0" f={0.45} s={2.22} title="Medir antes de tocar: 12 núcleos daban 2.2×">
+  <div class="grid items-start gap-8 lg:grid-cols-[1.4fr_1fr]">
+    <Stage scene="buildCurva" label="Curva de Amdahl con f = 0.45 frente a la recta ideal; el punto medido con 12 procesos está en 2.22" args={{ pmax: 12, ymax: 12, curves: [{ f: 0.45, color: 'glow', text: 'f = 0.45' }], points: [{ p: 1, s: 1, color: 'glow' }, { p: 2, s: 1.18, color: 'glow' }, { p: 4, s: 1.7, color: 'glow' }, { p: 8, s: 2.02, color: 'glow' }, { p: 12, s: 2.22, color: 'gold', text: '2.22×' }] }} />
+    <div class="flex flex-col gap-6">
+      <Figure value="f = 0.45" tone="glow">Fracción serial ajustada sobre T(p)/T(1) en el código original (RF, breast_cancer)</Figure>
+      <Note t="El techo lo marca f, no los núcleos">Con f = 0.45, ni infinitos núcleos pasan de 1/f ≈ 2.2×. Y ya estábamos ahí con 12.</Note>
+      <Note t="El banco de pruebas">Cada medida en su propio proceso, fijado a núcleos físicos (los hyperthreads al final). Speedup, eficiencia, Karp–Flatt y ajuste de Amdahl en un CSV.</Note>
+    </div>
+  </div>
+</Shell>

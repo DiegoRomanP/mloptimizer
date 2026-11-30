@@ -1,0 +1,19 @@
+---
+import Figure from '../components/Figure.astro';
+---
+<section data-slide="portada" data-phase="–" class="relative mx-auto grid min-h-[100dvh] w-full max-w-6xl items-center gap-8 px-4 pb-24 pt-20 sm:px-8 lg:grid-cols-[1.05fr_1fr]">
+  <div class="relative z-10">
+    <h1 data-reveal class="font-display text-6xl leading-[0.95] tracking-tight sm:text-8xl">mloptimizer<span class="mt-3 block text-4xl text-glow sm:text-5xl">en paralelo</span></h1>
+    <p data-reveal class="mt-7 max-w-[44ch] text-lg leading-relaxed text-soft sm:text-xl">
+      Cómo pasó una búsqueda de hiperparámetros de <span class="num text-text">94.6 s</span> a <span class="num text-text">14.0 s</span>: qué se aceleró, qué no y por qué, con la ley de Amdahl como guía.
+    </p>
+    <div class="mt-9">
+      <Figure value="6.7×" tone="gold" size="lg">GeneticSearch con Random Forest en synth10k, 12 CPUs, media de 3 semillas</Figure>
+    </div>
+    <p data-reveal class="mt-10 text-sm text-text">Diego Roman · Programación Paralela · UNI</p>
+    <p data-reveal class="mt-1 text-xs text-soft">Fork de mloptimizer (A. Caparrini, J. Arroyo; MIT), rama <code>perf/fase-0-1</code></p>
+  </div>
+  <div data-reveal class="relative h-[340px] w-full sm:h-[460px] lg:h-[560px]">
+    <canvas data-scene="buildPortada" role="img" aria-label="Superficie de la ley de Amdahl S(f, p) en malla, con el camino medido de f = 0.45 a 0.25 y un enjambre de candidatos recorriéndola" class="absolute inset-0 h-full w-full"></canvas>
+  </div>
+</section>

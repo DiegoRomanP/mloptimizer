@@ -50,5 +50,9 @@
     "SVR": {
         "file": "SVC_default_HyperparamSpace.json",
         "folder": "sklearn"
+    },
+    "HistRandomForestClassifier": {
+        "file": "HistRandomForestClassifier_default_HyperparamSpace.json",
+        "folder": "mloptimizer"
     }
 }

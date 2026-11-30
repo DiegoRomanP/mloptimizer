@@ -1,0 +1,20 @@
+---
+import Shell from '../components/Shell.astro';
+import Stage from '../components/Stage.astro';
+import Note from '../components/Note.astro';
+import Figure from '../components/Figure.astro';
+import Code from '../components/Code.astro';
+---
+<Shell slide="bosque" phase="4d" f={0.25} s={3.07} title="Un modelo más barato: bosque por histogramas">
+  <div class="grid items-start gap-8 lg:grid-cols-[1.35fr_1fr]">
+    <Stage scene="buildBarras" h="h-[260px] sm:h-[290px]" label="Entrenar 100 árboles con 100 000 filas: sklearn tarda 27.7 s con 1 hilo y 6.75 s con 12; el bosque nativo 2.62 s y 0.62 s" args={{ log: false, unit: 's', rows: [{ text: 'sklearn, 1 hilo', value: 27.72, color: 'rose', shown: '27.7 s' }, { text: 'sklearn, 12 hilos', value: 6.75, color: 'glow', shown: '6.75 s' }, { text: 'nativo, 1 hilo', value: 2.62, color: 'accent', shown: '2.62 s' }, { text: 'nativo, 12 hilos', value: 0.62, color: 'gold', shown: '0.62 s' }] }} />
+    <div class="flex flex-col gap-6">
+      <Figure value="94.6 → 14.0 s" tone="gold">La búsqueda completa en synth10k con HistRandomForestClassifier: 6.7× más rápida</Figure>
+      <Note t="Misma calidad">Accuracy en test 0.9704 frente a 0.9698 (100 000 filas).</Note>
+    </div>
+  </div>
+  <div class="grid gap-6 md:grid-cols-2">
+    <Note t="Histogramas en vez de ordenar">Cada feature se agrupa una vez en ≤ 255 bins por cuantiles. Elegir el corte es llenar un histograma bins × clases, no ordenar en cada nodo.</Note>
+    <Note t="Un árbol por tarea OpenMP">schedule(dynamic) porque los árboles difieren en tamaño; un RNG por árbol, así que el bosque es el mismo con cualquier n_jobs.</Note>
+  </div>
+</Shell>

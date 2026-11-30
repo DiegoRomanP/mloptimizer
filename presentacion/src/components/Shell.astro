@@ -1,0 +1,15 @@
+---
+// Diapositiva estándar: título + contenido. phase/f/s alimentan el HUD de Amdahl (deck.js).
+interface Props {
+  slide: string;
+  title: string;
+  phase?: string;
+  f?: number;
+  s?: number;
+}
+const { slide, title, phase, f, s } = Astro.props;
+---
+<section data-slide={slide} data-phase={phase} data-f={f} data-s={s} class="mx-auto flex min-h-[100dvh] w-full max-w-6xl flex-col justify-center gap-7 px-4 pb-24 pt-20 sm:px-8 md:pt-28">
+  <h2 data-reveal class="max-w-[22ch] text-balance font-display text-3xl leading-[1.08] tracking-tight sm:text-[2.75rem]">{title}</h2>
+  <slot />
+</section>

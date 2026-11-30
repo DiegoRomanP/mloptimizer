@@ -1,0 +1,21 @@
+---
+import Shell from '../components/Shell.astro';
+import Stage from '../components/Stage.astro';
+import Note from '../components/Note.astro';
+import Figure from '../components/Figure.astro';
+import Code from '../components/Code.astro';
+---
+<Shell slide="limpiar" phase="1" f={0.45} s={2.02} title="Primero, dejar de hacer trabajo inútil">
+  <div class="grid items-start gap-8 lg:grid-cols-[1.4fr_1fr]">
+    <Stage scene="buildBarras" h="h-[220px] sm:h-[250px]" label="Milisegundos por generación del motor genético: 51.3 antes y 2.1 después de las correcciones" args={{ log: true, unit: 'ms', rows: [{ text: 'antes', value: 51.3, color: 'rose', shown: '51.3 ms' }, { text: 'después', value: 2.1, color: 'accent', shown: '2.1 ms' }] }} />
+    <div class="flex flex-col gap-6">
+      <Figure value="24×">Motor del GA, d = 20 genes, 200 generaciones. Antes crecía con el cuadrado de las generaciones.</Figure>
+      <Figure value="90 → 69" tone="glow">Modelos entrenados con el mismo presupuesto, gracias a la caché de fitness</Figure>
+    </div>
+  </div>
+  <div class="grid gap-6 md:grid-cols-3">
+    <Note t="Historia reconstruida en cada generación">La tabla de poblaciones se rehacía entera: coste O(G²). Ahora se añade solo la generación nueva.</Note>
+    <Note t="Genomas repetidos">La evaluación es determinista, así que un genoma ya visto no se vuelve a entrenar.</Note>
+    <Note t="Errores del GA">Elitismo, semillas y parada temprana corregidos antes de medir nada más.</Note>
+  </div>
+</Shell>

@@ -1,0 +1,4 @@
+Métrica,Original (media),Mejorado (media),Diferencia media,Cambio %,Semillas mejor / igual / peor,p (Wilcoxon)
+Tiempo de fit (s),21.700006050500043,20.44582789540009,-1.2541781550999531,-5.779621223059762,3 / 0 / 7,0.375
+Evaluaciones (entrenamientos CV),179.5,154.4,-25.1,-13.983286908077995,1 / 0 / 9,0.005859375
+Balanced acc. CV,0.968700101123537,0.9699598105428435,0.0012597094193065317,0.13004121893302897,4 / 1 / 5,0.58984375

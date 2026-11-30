@@ -1,0 +1,6 @@
+method,Balanced acc. CV (media ± sd),Tiempo s (media ± sd),Evaluaciones (media),s / evaluación,Artículo: bal. acc.,Artículo: tiempo s,Artículo: evaluaciones
+GA original,0.9687 ± 0.0054,21.70 ± 4.78,179.5,0.121,0.969,25.89,196.0
+GA mejorado,0.9700 ± 0.0042,20.45 ± 4.62,154.4,0.132,,,
+Grid,0.9715 ± 0.0046,18.64 ± 0.99,216.0,0.086,0.9666,24.69,216.0
+Random,0.9671 ± 0.0044,14.40 ± 0.40,200.0,0.072,0.9639,18.29,200.0
+Bayes,0.9704 ± 0.0048,25.70 ± 3.43,200.0,0.129,0.9704,32.39,200.0

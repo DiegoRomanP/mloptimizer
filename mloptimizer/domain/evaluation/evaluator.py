@@ -7,18 +7,35 @@ import warnings
 from sklearn.base import is_regressor, is_classifier
 
 
+def _native_or(sklearn_fn, native_fn, kinds):
+    """sklearn_fn, computed by the C++ kernel when the inputs are 1-D numeric arrays."""
+    from mloptimizer import _native
+    if not _native.AVAILABLE:
+        return sklearn_fn
+
+    def metric(y_true, y_pred):
+        t, p = np.asarray(y_true), np.asarray(y_pred)
+        if t.ndim == p.ndim == 1 and t.dtype.kind in kinds and p.dtype.kind in kinds:
+            return native_fn(t, p)
+        return sklearn_fn(y_true, y_pred)  # etiquetas no numéricas, multisalida, etc.
+    metric.__name__ = sklearn_fn.__name__
+    return metric
+
+
 def _default_classification_metrics():
+    from mloptimizer import _native
     return {
-        "accuracy": accuracy_score,
-        "balanced_accuracy": balanced_accuracy_score
+        "accuracy": _native_or(accuracy_score, _native.accuracy, "biu"),
+        "balanced_accuracy": _native_or(balanced_accuracy_score, _native.balanced_accuracy, "biu")
     }
 
 
 def _default_regression_metrics():
+    from mloptimizer import _native
     return {
-        "mae": mean_absolute_error,
-        "mse": mean_squared_error,
-        "rmse": root_mean_squared_error
+        "mae": _native_or(mean_absolute_error, lambda t, p: _native.mean_error(t, p, 1), "biuf"),
+        "mse": _native_or(mean_squared_error, lambda t, p: _native.mean_error(t, p, 2), "biuf"),
+        "rmse": _native_or(root_mean_squared_error, lambda t, p: _native.mean_error(t, p, 2) ** 0.5, "biuf")
     }
 
 
@@ -96,9 +113,11 @@ class Evaluator:
         metrics : dict
             Dictionary of the form {"metric_name": metric_value}
         """
-        import inspect
-        sig = inspect.signature(self.eval_function)
-        param_names = list(sig.parameters)
+        # inspect.signature es caro; se cachea por función (eval_function puede reasignarse)
+        if getattr(self, "_sig_cache", (None,))[0] is not self.eval_function:
+            import inspect
+            self._sig_cache = (self.eval_function, list(inspect.signature(self.eval_function).parameters))
+        param_names = self._sig_cache[1]
 
         # Match old-style: features, labels, clf, metrics
         if param_names[:4] == ["features", "labels", "clf", "metrics"]:
@@ -128,7 +147,8 @@ class Evaluator:
     def evaluate_individual(self, individual):
         clf = self.individual_utils.get_clf(individual)
         metrics = self.evaluate(clf=clf, features=self.features, labels=self.labels)
-        self.tracker.log_evaluation(clf, metrics,
-                                    fitness_score=metrics[self.fitness_score],
-                                    greater_is_better=is_classifier(clf))
+        if self.tracker is not None:
+            self.tracker.log_evaluation(clf, metrics,
+                                        fitness_score=metrics[self.fitness_score],
+                                        greater_is_better=is_classifier(clf))
         return (metrics[self.fitness_score],)

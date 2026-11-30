@@ -9,6 +9,9 @@ The advanced customization options in `mloptimizer` enable fine-tuning of the op
    score_functions
    reproducibility
    parallel
+   algorithms
+   native
+   distributed
    logging
 
 
@@ -20,6 +23,8 @@ Overview of Customization Options
 - **Reproducibility**: Ensure consistent results by setting seeds and managing randomization across optimization runs. Reproducibility is essential for benchmarking and validating models in research and production environments.
 
 - **Parallel Processing**: Accelerate optimization by distributing computations across multiple cores. Parallel processing can significantly reduce runtime, especially for complex models or extensive hyperparameter spaces.
+
+- **Search Algorithms**: Choose Differential Evolution, CMA-ES, PSO, a steady-state GA with asynchronous evaluation, or plug in your own ask/tell algorithm.
 
 - **Logging Configuration**: Configure logging output to monitor optimization progress, save logs to files, or integrate with your existing logging setup. mloptimizer follows the standard Python library logging pattern for maximum flexibility.
 

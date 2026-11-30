@@ -1,0 +1,14 @@
+---
+// Recuadro con canvas three.js. `scene` es el builder en deck.js; `args` (JSON) llega al builder.
+interface Props {
+  scene: string;
+  args?: unknown;
+  h?: string;
+  label: string;
+}
+const { scene, args, h = 'h-[300px] sm:h-[340px]', label } = Astro.props;
+---
+<div data-reveal class:list={['relative w-full overflow-hidden rounded-2xl border border-line bg-black/30', h]}>
+  <canvas data-scene={scene} data-args={args ? JSON.stringify(args) : undefined} role="img" aria-label={label} class="absolute inset-0 h-full w-full"></canvas>
+  <slot />
+</div>

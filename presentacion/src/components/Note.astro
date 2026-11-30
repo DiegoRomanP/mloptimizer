@@ -1,0 +1,10 @@
+---
+interface Props {
+  t: string;
+}
+const { t } = Astro.props;
+---
+<div data-reveal class="max-w-[46ch] text-[15px] leading-relaxed text-soft">
+  <p class="font-semibold text-text">{t}</p>
+  <p class="mt-1"><slot /></p>
+</div>

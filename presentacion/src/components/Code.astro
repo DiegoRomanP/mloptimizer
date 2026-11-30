@@ -1,0 +1,8 @@
+---
+interface Props {
+  small?: boolean;
+}
+const { small = false } = Astro.props;
+const size = small ? 'text-[12px] leading-5' : 'text-[13px] leading-6 sm:text-sm';
+---
+<pre data-reveal class:list={['overflow-x-auto rounded-2xl border border-line bg-black/40 p-5 font-mono text-text/90', size]}><code><slot /></code></pre>

@@ -1,0 +1,66 @@
+---
+// Plantilla: diapositivas, HUD de Amdahl (fase, f, S(12)), barra de progreso y navegación.
+// La lógica (teclado, touch, transiciones, escenas, HUD) está en src/scripts/deck.js.
+import '../styles/global.css';
+import '@fontsource-variable/inter';
+import '@fontsource/audiowide/latin-400.css';
+
+interface Props {
+  names: string[];
+}
+const { names } = Astro.props;
+const N = names.length;
+const btn = 'group inline-flex min-h-11 items-center gap-2 rounded-full border border-line px-4 text-sm text-soft transition duration-200 ease-standard hover:-translate-y-0.5 hover:border-accent/60 hover:text-accent active:translate-y-0 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:translate-y-0 disabled:hover:border-line disabled:hover:text-soft motion-reduce:transition-none motion-reduce:hover:translate-y-0';
+const dot = 'h-2.5 w-2.5 rounded-full bg-white/25 transition duration-200 ease-standard hover:bg-white/50 motion-reduce:transition-none';
+const chev = 'h-4 w-4 transition-transform duration-200 ease-standard';
+---
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>mloptimizer en paralelo · Diego Roman</title>
+    <meta name="description" content="Cómo se paralelizó y aceleró mloptimizer: de 94.6 s a 14.0 s, fase por fase, con la ley de Amdahl como guía." />
+    <meta name="theme-color" content="#0b0d12" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0d12'/%3E%3Cpath d='M5 26 C 11 12, 17 8, 27 7' stroke='%237dd3fc' stroke-width='3' fill='none' stroke-linecap='round'/%3E%3C/svg%3E" />
+    <script is:inline>document.documentElement.classList.add(new URLSearchParams(location.search).has('still') ? 'still' : 'js');</script>
+  </head>
+  <body class="font-sans antialiased">
+    <main>
+      <slot />
+    </main>
+
+    <!-- HUD: la ley de Amdahl acompaña todo el deck; deck.js anima los valores de cada diapositiva -->
+    <aside id="hud" aria-label="Estado de la ley de Amdahl en esta diapositiva" class="pointer-events-none fixed right-4 top-4 z-40 hidden rounded-2xl border border-line bg-ink/85 px-4 py-3 backdrop-blur sm:right-8 sm:top-6 md:block" style="view-transition-name: hud">
+      <p class="font-mono text-[11px] text-soft">S(p) = 1 / (f + (1 − f) / p)</p>
+      <dl class="mt-2 grid grid-cols-3 gap-x-5 font-display text-sm">
+        <div><dt class="font-sans text-[11px] text-soft">fase</dt><dd id="hud-phase" class="num text-text">–</dd></div>
+        <div><dt class="font-sans text-[11px] text-soft">f serial</dt><dd id="hud-f" class="num text-glow">–</dd></div>
+        <div><dt class="font-sans text-[11px] text-soft">S(12)</dt><dd id="hud-s" class="num text-accent">–</dd></div>
+      </dl>
+    </aside>
+
+    <div class="fixed inset-x-0 top-0 z-50 h-0.5 bg-white/10" style="view-transition-name: progress">
+      <div id="progress-bar" class="h-full origin-left bg-accent transition-transform duration-500 ease-out-quint motion-reduce:transition-none" style="transform: scaleX(0.08)"></div>
+    </div>
+
+    <nav aria-label="Diapositivas" class="fixed inset-x-0 bottom-0 z-50 flex items-center justify-between gap-3 border-t border-line bg-ink/85 px-4 py-2 backdrop-blur sm:px-8" style="view-transition-name: nav">
+      <button id="prev" class={btn}>
+        <svg aria-hidden="true" viewBox="0 0 16 16" class:list={[chev, 'group-hover:-translate-x-0.5']}><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Anterior
+      </button>
+      <div class="hidden items-center gap-2 md:flex">
+        {names.map((n, i) => <button data-dot={i} aria-label={`Ir a ${n}`} title={n} class={dot}></button>)}
+      </div>
+      <span id="counter" class="num font-mono text-xs text-soft md:hidden">1 / {N}</span>
+      <button id="next" class={btn}>
+        Siguiente
+        <svg aria-hidden="true" viewBox="0 0 16 16" class:list={[chev, 'group-hover:translate-x-0.5']}><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+    </nav>
+
+    <script>
+      import '../scripts/deck.js';
+    </script>
+  </body>
+</html>

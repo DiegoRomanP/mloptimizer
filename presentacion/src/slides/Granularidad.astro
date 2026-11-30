@@ -1,0 +1,20 @@
+---
+import Shell from '../components/Shell.astro';
+import Stage from '../components/Stage.astro';
+import Note from '../components/Note.astro';
+import Figure from '../components/Figure.astro';
+const chip = 'inline-flex min-h-9 items-center rounded-full border border-line bg-ink/80 px-3 text-xs text-soft transition duration-200 ease-standard hover:-translate-y-0.5 hover:text-text active:translate-y-0 aria-pressed:border-accent aria-pressed:bg-accent/15 aria-pressed:text-accent motion-reduce:transition-none';
+const modes = [['individuo', 'Una tarea por individuo'], ['fold', 'Una tarea por fold']];
+---
+<Shell slide="granularidad" phase="2" f={0.25} s={3.07} title="Repartir por fold, no por individuo">
+  <Stage scene="buildGantt" h="h-[300px] sm:h-[350px]" label="Diagrama de Gantt de una generación en 12 hilos: por individuo quedan muchos hilos ociosos hasta la barrera; por fold, las tareas pequeñas llenan los huecos">
+    <div class="absolute inset-x-0 bottom-3 flex justify-center gap-2">
+      {modes.map(([k, l]) => <button data-mode={k} aria-pressed={k === 'individuo' ? 'true' : 'false'} class={chip}>{l}</button>)}
+    </div>
+  </Stage>
+  <div class="grid items-start gap-8 md:grid-cols-[auto_1fr_1fr]">
+    <Figure value="2.16× → 3.07×">Speedup con 12 procesos, RF en breast_cancer</Figure>
+    <Note t="100 tareas en vez de 20">Población 20 × 5 folds. Las tareas pequeñas rellenan los huecos que dejaba el modelo más caro antes de la barrera.</Note>
+    <Note t="Sin sobresuscripción">Los datos viajan una vez por worker, y cada uno limita sus hilos BLAS/OpenMP a 12 / workers. El Gantt es ilustrativo; las cifras, medidas.</Note>
+  </div>
+</Shell>

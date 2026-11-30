@@ -1,0 +1,23 @@
+---
+import Shell from '../components/Shell.astro';
+import Stage from '../components/Stage.astro';
+import Note from '../components/Note.astro';
+import Figure from '../components/Figure.astro';
+import Code from '../components/Code.astro';
+---
+<Shell slide="nativo" phase="4a · 4b" f={0.25} s={3.07} title="C++ y OpenMP: el motor genético, 166× más rápido">
+  <div class="grid items-start gap-8 lg:grid-cols-[1.35fr_1fr]">
+    <Stage scene="buildBarras" h="h-[250px] sm:h-[280px]" label="Un paso de variación con 100 000 individuos: DEAP 1407 ms, nativo con 1 hilo 19.3 ms, nativo con 12 hilos 8.5 ms" args={{ log: true, unit: 'ms', rows: [{ text: 'DEAP', value: 1407, color: 'rose', shown: '1407 ms' }, { text: 'C++, 1 hilo', value: 19.3, color: 'glow', shown: '19.3 ms' }, { text: 'C++, 12 hilos', value: 8.5, color: 'accent', shown: '8.5 ms' }] }} />
+    <div class="flex flex-col gap-5">
+      <Code small>{`// cada pareja de hijos, su propio flujo
+CounterRng rng(seed, gen, k);
+#pragma omp parallel for schedule(static)
+for (k = 0; k < pares; ++k) { ... }`}</Code>
+      <Note t="Igual con 1 que con 12 hilos">El RNG depende de (semilla, generación, pareja), no del orden de los hilos. La población sale idéntica, y bit a bit igual a la versión en Python puro.</Note>
+    </div>
+  </div>
+  <div class="grid gap-6 md:grid-cols-2">
+    <Note t="Métricas nativas: 15–100× frente a sklearn">Accuracy con 10⁷ filas pasa de 237 ms a 2.3 ms. Casi todo era validación de entrada de sklearn.</Note>
+    <Note t="Pero native_ga no acelera la búsqueda">Su paso cuesta 0.01 ms y cada modelo, cerca de 1 s. El motor solo importa cuando la fitness es barata.</Note>
+  </div>
+</Shell>

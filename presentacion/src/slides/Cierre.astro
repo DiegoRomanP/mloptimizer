@@ -1,0 +1,28 @@
+---
+import Figure from '../components/Figure.astro';
+const lessons = [
+  ['Medir primero', 'f = 0.45 decía que 12 núcleos nunca pasarían de 2.2×. Sin esa cifra habríamos comprado núcleos.'],
+  ['La granularidad decide', 'Tareas por fold en vez de por individuo: f de 0.38 a 0.25 y de 2.16× a 3.07×, con el mismo hardware.'],
+  ['Hacer menos gana a hacer en paralelo', 'Histogramas 6.7×, surrogate −26 %. Lo que más aceleró redujo el trabajo, no lo repartió.'],
+];
+---
+<section data-slide="cierre" data-phase="7" data-f="0.25" data-s="3.07" class="mx-auto flex min-h-[100dvh] w-full max-w-6xl flex-col justify-center gap-10 px-4 pb-24 pt-20 sm:px-8 md:pt-28">
+  <h2 data-reveal class="max-w-[22ch] font-display text-3xl leading-[1.08] tracking-tight sm:text-[2.75rem]">Tres cosas que me llevo</h2>
+  <ol class="grid gap-x-10 gap-y-8 md:grid-cols-3">
+    {lessons.map(([t, d], i) => (
+      <li data-reveal class="border-t border-line pt-5">
+        <p class="num font-display text-sm text-accent">{i + 1}</p>
+        <p class="mt-2 font-display text-xl leading-snug">{t}</p>
+        <p class="mt-3 text-[15px] leading-relaxed text-soft">{d}</p>
+      </li>
+    ))}
+  </ol>
+  <div class="grid items-end gap-8 md:grid-cols-[auto_1fr]">
+    <Figure value="94.6 s → 14.0 s" tone="gold" size="lg">La misma búsqueda, el mismo portátil</Figure>
+    <div data-reveal class="space-y-2 text-sm text-soft md:justify-self-end md:text-right">
+      <p>Misma semilla, mismo resultado con 1 o 12 hilos · 374 tests con la extensión nativa y 345 sin ella</p>
+      <p>Queda fuera: CUDA (no hay GPU) y MPI en varios nodos</p>
+      <p class="text-text">Gracias · Diego Roman</p>
+    </div>
+  </div>
+</section>

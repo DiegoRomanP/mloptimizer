@@ -18,7 +18,11 @@ class OptimizerService:
                  use_mlflow: bool=False, disable_file_output: bool=True,
                  early_stopping: bool = False,
                  patience: int = 5, min_delta: float = 0.01,
-                 initial_params: list = None, include_default: bool = False):
+                 initial_params: list = None, include_default: bool = False,
+                 n_jobs: int = None, parallel_granularity: str = "auto",
+                 algorithm="ga", algorithm_params: dict = None, async_eval: bool = False,
+                 fidelity: float = None, promote_ratio: float = 1 / 3,
+                 surrogate: bool = False):
         """
         Initialize the OptimizerService.
 
@@ -50,8 +54,28 @@ class OptimizerService:
             List of hyperparameter dictionaries to seed the initial population with.
         include_default : bool, optional (default=False)
             If True, include an individual representing sklearn defaults in the initial population.
+        n_jobs : int, optional (default=None)
+            Number of worker processes for evaluation (joblib conventions, -1 = all CPUs).
+        parallel_granularity : {"auto", "fold", "individual"}, optional (default="auto")
+            Parallel task unit.
+        algorithm : str, SearchAlgorithm subclass or instance, optional (default="ga")
+            Search algorithm ("ga" = original generational GA).
+        algorithm_params : dict, optional (default=None)
+            Keyword arguments for the algorithm class.
+        async_eval : bool, optional (default=False)
+            Asynchronous (steady-state) evaluation; needs an algorithm with ``supports_async``.
+        fidelity, promote_ratio, surrogate : optional
+            Multi-fidelity screening, see :class:`~mloptimizer.interfaces.api.GeneticSearch`.
         """
         self.estimator_class = estimator_class
+        self.n_jobs = n_jobs
+        self.parallel_granularity = parallel_granularity
+        self.algorithm = algorithm
+        self.algorithm_params = algorithm_params
+        self.async_eval = async_eval
+        self.fidelity = fidelity
+        self.promote_ratio = promote_ratio
+        self.surrogate = surrogate
         self.hyperparam_space = hyperparam_space
         self.genetic_params = genetic_params
         self.eval_function = eval_function
@@ -116,7 +140,15 @@ class OptimizerService:
             patience=self.patience,
             min_delta=self.min_delta,
             initial_params=self.initial_params,
-            include_default=self.include_default
+            include_default=self.include_default,
+            n_jobs=self.n_jobs,
+            parallel_granularity=self.parallel_granularity,
+            algorithm=self.algorithm,
+            algorithm_params=self.algorithm_params,
+            async_eval=self.async_eval,
+            fidelity=self.fidelity,
+            promote_ratio=self.promote_ratio,
+            surrogate=self.surrogate
         )
 
         # Run the genetic algorithm-based optimization and return the best model

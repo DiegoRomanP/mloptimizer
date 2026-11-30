@@ -1,0 +1,52 @@
+{'part': 'forest', 'impl': 'native', 'n': 10000, 'cpus': 1, 'fit_s': 0.30327324500103714, 'accuracy': 0.948}
+{'part': 'forest', 'impl': 'native', 'n': 10000, 'cpus': 2, 'fit_s': 0.17065404699678766, 'accuracy': 0.948}
+{'part': 'forest', 'impl': 'native', 'n': 10000, 'cpus': 4, 'fit_s': 0.12148799099668395, 'accuracy': 0.948}
+{'part': 'forest', 'impl': 'native', 'n': 10000, 'cpus': 6, 'fit_s': 0.09804297700611642, 'accuracy': 0.948}
+{'part': 'forest', 'impl': 'native', 'n': 10000, 'cpus': 8, 'fit_s': 0.12321976100065513, 'accuracy': 0.948}
+{'part': 'forest', 'impl': 'native', 'n': 10000, 'cpus': 12, 'fit_s': 0.08928995699534426, 'accuracy': 0.948}
+{'part': 'forest', 'impl': 'sklearn', 'n': 10000, 'cpus': 1, 'fit_s': 1.7812499869978637, 'accuracy': 0.9496}
+{'part': 'forest', 'impl': 'sklearn', 'n': 10000, 'cpus': 2, 'fit_s': 0.9725621210018289, 'accuracy': 0.9496}
+{'part': 'forest', 'impl': 'sklearn', 'n': 10000, 'cpus': 4, 'fit_s': 0.6443205629984732, 'accuracy': 0.9496}
+{'part': 'forest', 'impl': 'sklearn', 'n': 10000, 'cpus': 6, 'fit_s': 0.482456829995499, 'accuracy': 0.9496}
+{'part': 'forest', 'impl': 'sklearn', 'n': 10000, 'cpus': 8, 'fit_s': 0.41010409600130515, 'accuracy': 0.9496}
+{'part': 'forest', 'impl': 'sklearn', 'n': 10000, 'cpus': 12, 'fit_s': 0.3261104310004157, 'accuracy': 0.9496}
+{'part': 'forest', 'impl': 'native', 'n': 100000, 'cpus': 1, 'fit_s': 2.619756017003965, 'accuracy': 0.97044}
+{'part': 'forest', 'impl': 'native', 'n': 100000, 'cpus': 2, 'fit_s': 1.5311122510029236, 'accuracy': 0.97044}
+{'part': 'forest', 'impl': 'native', 'n': 100000, 'cpus': 4, 'fit_s': 1.0247640580055304, 'accuracy': 0.97044}
+{'part': 'forest', 'impl': 'native', 'n': 100000, 'cpus': 6, 'fit_s': 0.8365394380016369, 'accuracy': 0.97044}
+{'part': 'forest', 'impl': 'native', 'n': 100000, 'cpus': 8, 'fit_s': 0.7035325140022906, 'accuracy': 0.97044}
+{'part': 'forest', 'impl': 'native', 'n': 100000, 'cpus': 12, 'fit_s': 0.620152733004943, 'accuracy': 0.97044}
+{'part': 'forest', 'impl': 'sklearn', 'n': 100000, 'cpus': 1, 'fit_s': 27.72058360099618, 'accuracy': 0.96984}
+{'part': 'forest', 'impl': 'sklearn', 'n': 100000, 'cpus': 2, 'fit_s': 16.357592922999174, 'accuracy': 0.96984}
+{'part': 'forest', 'impl': 'sklearn', 'n': 100000, 'cpus': 4, 'fit_s': 11.938461593999818, 'accuracy': 0.96984}
+{'part': 'forest', 'impl': 'sklearn', 'n': 100000, 'cpus': 6, 'fit_s': 9.160391964003793, 'accuracy': 0.96984}
+{'part': 'forest', 'impl': 'sklearn', 'n': 100000, 'cpus': 8, 'fit_s': 7.942295568995178, 'accuracy': 0.96984}
+{'part': 'forest', 'impl': 'sklearn', 'n': 100000, 'cpus': 12, 'fit_s': 6.750701689998095, 'accuracy': 0.96984}
+
+Bosque, segundos de entrenamiento (100 árboles) por nº de hilos:
+cpus                1       2       4      6      8      12
+n      impl                                                
+10000  native    0.303   0.171   0.121  0.098  0.123  0.089
+       sklearn   1.781   0.973   0.644  0.482  0.410  0.326
+100000 native    2.620   1.531   1.025  0.837  0.704  0.620
+       sklearn  27.721  16.358  11.938  9.160  7.942  6.751
+
+Speedup S(p) por implementación:
+cpus             1     2     4     6     8     12
+n      impl                                      
+10000  native   1.0  1.78  2.50  3.09  2.46  3.40
+       sklearn  1.0  1.83  2.76  3.69  4.34  5.46
+100000 native   1.0  1.71  2.56  3.13  3.72  4.22
+       sklearn  1.0  1.69  2.32  3.03  3.49  4.11
+
+sklearn / nativo con los mismos hilos:
+cpus       1      2      4      6      8      12
+n                                               
+10000    5.87   5.70   5.30   4.92   3.33   3.65
+100000  10.58  10.68  11.65  10.95  11.29  10.89
+
+Accuracy en test:
+impl    native  sklearn
+n                      
+10000   0.9480   0.9496
+100000  0.9704   0.9698

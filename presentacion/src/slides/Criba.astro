@@ -1,0 +1,20 @@
+---
+import Shell from '../components/Shell.astro';
+import Stage from '../components/Stage.astro';
+import Note from '../components/Note.astro';
+import Figure from '../components/Figure.astro';
+---
+<Shell slide="criba" phase="3 · 4c" f={0.25} s={3.07} title="Trabajar menos: cribar antes de entrenar">
+  <div class="grid items-start gap-8 lg:grid-cols-[1.35fr_1fr]">
+    <Stage scene="buildEmbudo" label="Cada generación, los candidatos pasan por una criba barata; solo el mejor tercio llega al entrenamiento completo" args={{ cheap: 'criba barata' }} />
+    <div class="flex flex-col gap-6">
+      <Figure value="−26 %" tone="gold">Evolución diferencial con surrogate kNN: 162.5 → 119.6 s</Figure>
+      <Figure value="−15 %">GA con multi-fidelidad: 99.2 → 83.8 s</Figure>
+      <p data-reveal class="text-sm text-soft">RF en synth10k, 12 CPUs, 3 semillas. Accuracy en el 25 % reservado: 0.951–0.956 en todas.</p>
+    </div>
+  </div>
+  <div class="grid gap-6 md:grid-cols-2">
+    <Note t="Multi-fidelidad (fidelity=0.25)">Todos se evalúan con el 25 % de las filas; solo el mejor tercio se reentrena con todas.</Note>
+    <Note t="Surrogate (surrogate=True)">Un kNN nativo predice la fitness con lo ya evaluado; se entrena el mejor tercio más un 10 % al azar para explorar.</Note>
+  </div>
+</Shell>

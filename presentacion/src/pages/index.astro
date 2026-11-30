@@ -1,0 +1,32 @@
+---
+import Deck from '../layouts/Deck.astro';
+import Portada from '../slides/Portada.astro';
+import Medir from '../slides/Medir.astro';
+import Limpiar from '../slides/Limpiar.astro';
+import Granularidad from '../slides/Granularidad.astro';
+import Techo from '../slides/Techo.astro';
+import Algoritmos from '../slides/Algoritmos.astro';
+import Criba from '../slides/Criba.astro';
+import Nativo from '../slides/Nativo.astro';
+import Bosque from '../slides/Bosque.astro';
+import Limites from '../slides/Limites.astro';
+import Islas from '../slides/Islas.astro';
+import Cierre from '../slides/Cierre.astro';
+
+// Orden de las diapositivas; el nombre es el aria-label de cada punto de navegación
+const names = ['Portada', 'Medir', 'Trabajo inútil', 'Granularidad', 'Techo de Amdahl', 'Ask / tell', 'Criba', 'C++ y OpenMP', 'Bosque por histogramas', 'Límites del hardware', 'Islas MPI', 'Cierre'];
+---
+<Deck names={names}>
+  <Portada />
+  <Medir />
+  <Limpiar />
+  <Granularidad />
+  <Techo />
+  <Algoritmos />
+  <Criba />
+  <Nativo />
+  <Bosque />
+  <Limites />
+  <Islas />
+  <Cierre />
+</Deck>

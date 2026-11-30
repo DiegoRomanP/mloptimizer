@@ -1,58 +1,60 @@
 Parallel processing
 ===================
 
-Relying on the
-`Deap capability to parallelize the evaluation of the fitness function
-<https://deap.readthedocs.io/en/master/tutorials/basic/part4.html>`__,
-we can use the ``multiprocessing`` module to parallelize the evaluation of the fitness function.
-This is done passing the ``use_parallel`` parameter as ``True`` to initialize the ``Optimizer`` object.
-This parameter is set to ``False`` by default.
-
-An example of the speedup that can be achieved using parallel processing is shown below.
-
-.. note::
-   In the example below, the seed is set to 25 to ensure the result using parallel processing is the same as the one without parallel processing.
-
-.. warning::
-   Parallel processing is not supported for the ``XGBClassifier`` and ``KerasClassifier`` classifiers.
+The evaluation of individuals (training and scoring each candidate model) dominates the
+runtime, so ``mloptimizer`` parallelizes it with a dedicated process pool
+(:class:`~mloptimizer.infrastructure.execution.EvaluationEngine`).
 
 .. code-block:: python
 
-    from mloptimizer.application import Optimizer
-    from mloptimizer.domain.hyperspace import HyperparameterSpace
-    from sklearn.tree import DecisionTreeClassifier
-    from sklearn.datasets import load_iris
-    import time
+    from mloptimizer.interfaces import GeneticSearch, HyperparameterSpaceBuilder
+    from sklearn.ensemble import RandomForestClassifier
+    from sklearn.datasets import load_breast_cancer
 
-    # Load the dataset and get the features and target
-    X, y = load_iris(return_X_y=True)
+    X, y = load_breast_cancer(return_X_y=True)
+    space = HyperparameterSpaceBuilder.get_default_space(RandomForestClassifier)
 
-    # Define the hyperparameter space (a default space is provided for some algorithms)
-    hyperparameter_space = HyperparameterSpace.get_default_hyperparameter_space(DecisionTreeClassifier)
+    opt = GeneticSearch(estimator_class=RandomForestClassifier, hyperparam_space=space,
+                        cv=5, generations=10, population_size=20, seed=0,
+                        n_jobs=-1,                    # all CPUs (None: use_parallel decides)
+                        parallel_granularity="auto")  # "fold" | "individual" | "auto"
+    opt.fit(X, y)
 
-    # Set the seed to ensure the result using parallel processing is the same as the one without parallel processing
-    my_seed = 25
-    population = 50
-    generations = 4
+Parameters
+----------
 
-    opt_with_parallel = Optimizer(estimator_class=DecisionTreeClassifier, features=X, labels=y,
-                                  hyperparam_space=hyperparameter_space, seed=my_seed, use_parallel=True)
+- ``n_jobs``: number of worker processes, with joblib conventions (``-1`` = all CPUs,
+  ``-2`` = all but one). ``None`` keeps the historical behaviour: all CPUs if
+  ``use_parallel=True``, sequential otherwise.
+- ``parallel_granularity``:
 
-    start_time_parallel = time.time()
-    clf_with_parallel = opt_with_parallel.optimize_clf(population, generations)
-    end_time_parallel = time.time()
+  - ``"fold"``: one task per (individual, CV fold). With ``population_size=20`` and
+    ``cv=5`` each generation has up to 100 tasks instead of 20, which balances the load
+    much better on many cores. It needs ``cv=`` with a deterministic splitter (integer
+    ``random_state`` or ``shuffle=False``).
+  - ``"individual"``: one task per individual (any ``eval_function``).
+  - ``"auto"`` (default): ``"fold"`` when possible, ``"individual"`` otherwise.
 
-    opt = Optimizer(estimator_class=DecisionTreeClassifier, features=X, labels=y,
-                    hyperparam_space=hyperparameter_space, seed=my_seed, use_parallel=False)
-    start_time = time.time()
-    clf = opt.optimize_clf(population, generations)
-    end_time = time.time()
+- ``async_eval``: asynchronous steady-state evaluation, see :doc:`algorithms`.
 
-    elapsed_time_parallel = end_time_parallel - start_time_parallel
-    elapsed_time = end_time - start_time
-    speedup = round(((elapsed_time_parallel / elapsed_time) - 1) * 100, 2)
+Results are identical to the sequential run with the same ``seed`` (except with
+``async_eval=True``, where they depend on the completion order).
 
-    print(f"Elapsed time with parallel: {elapsed_time_parallel}")
-    print(f"Elapsed time without parallel: {elapsed_time}")
-    print(f"Speedup: {speedup}%")
+How it works
+------------
 
+- The evaluator, the data and the CV splits are serialized **once** per run to a state
+  file that each worker loads on its first task; tasks only carry the genome.
+- Each worker limits its BLAS/OpenMP threads to ``cpu_count // n_jobs`` to avoid
+  oversubscription with multithreaded models (XGBoost, LightGBM).
+- Genomes already evaluated are taken from a fitness cache and not trained again.
+
+.. note::
+   Starting the pool costs about one second. For very cheap models (e.g. a decision
+   tree on a small dataset) sequential execution (``n_jobs=1``) is usually faster.
+
+.. warning::
+   CatBoost ignores the OpenMP thread limits; set its ``thread_count`` in the fixed
+   hyperparameters when using ``n_jobs > 1``.
+
+Benchmarks of the speedup are in the repository folder ``benchmarks/``.

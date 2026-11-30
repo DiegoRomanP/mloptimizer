@@ -1,0 +1,87 @@
+{'part': 'ga', 'impl': 'native', 'n': 100, 'd': 20, 'cpus': 1, 'identical_to_1_thread': True, 'ms': 0.013374999980442226}
+{'part': 'ga', 'impl': 'native', 'n': 100, 'd': 20, 'cpus': 2, 'identical_to_1_thread': True, 'ms': 0.017958001990336925}
+{'part': 'ga', 'impl': 'native', 'n': 100, 'd': 20, 'cpus': 4, 'identical_to_1_thread': True, 'ms': 0.012697004422079772}
+{'part': 'ga', 'impl': 'native', 'n': 100, 'd': 20, 'cpus': 6, 'identical_to_1_thread': True, 'ms': 0.028548995032906532}
+{'part': 'ga', 'impl': 'native', 'n': 100, 'd': 20, 'cpus': 8, 'identical_to_1_thread': True, 'ms': 0.034554002922959626}
+{'part': 'ga', 'impl': 'native', 'n': 100, 'd': 20, 'cpus': 12, 'identical_to_1_thread': True, 'ms': 0.04047500260639936}
+{'part': 'ga', 'impl': 'deap', 'n': 100, 'd': 20, 'cpus': 1, 'ms': 0.8495669972035103}
+{'part': 'ga', 'impl': 'python', 'n': 100, 'd': 20, 'cpus': 1, 'ms': 1.0977939964504912}
+{'part': 'ga', 'impl': 'native', 'n': 1000, 'd': 20, 'cpus': 1, 'identical_to_1_thread': True, 'ms': 0.16608500300208107}
+{'part': 'ga', 'impl': 'native', 'n': 1000, 'd': 20, 'cpus': 2, 'identical_to_1_thread': True, 'ms': 0.1742370004649274}
+{'part': 'ga', 'impl': 'native', 'n': 1000, 'd': 20, 'cpus': 4, 'identical_to_1_thread': True, 'ms': 0.06181299977470189}
+{'part': 'ga', 'impl': 'native', 'n': 1000, 'd': 20, 'cpus': 6, 'identical_to_1_thread': True, 'ms': 0.05445400165626779}
+{'part': 'ga', 'impl': 'native', 'n': 1000, 'd': 20, 'cpus': 8, 'identical_to_1_thread': True, 'ms': 0.050152993935626}
+{'part': 'ga', 'impl': 'native', 'n': 1000, 'd': 20, 'cpus': 12, 'identical_to_1_thread': True, 'ms': 0.052557996241375804}
+{'part': 'ga', 'impl': 'deap', 'n': 1000, 'd': 20, 'cpus': 1, 'ms': 9.284161998948548}
+{'part': 'ga', 'impl': 'python', 'n': 1000, 'd': 20, 'cpus': 1, 'ms': 10.948929004371166}
+{'part': 'ga', 'impl': 'native', 'n': 10000, 'd': 20, 'cpus': 1, 'identical_to_1_thread': True, 'ms': 1.6834580019349232}
+{'part': 'ga', 'impl': 'native', 'n': 10000, 'd': 20, 'cpus': 2, 'identical_to_1_thread': True, 'ms': 1.1426440032664686}
+{'part': 'ga', 'impl': 'native', 'n': 10000, 'd': 20, 'cpus': 4, 'identical_to_1_thread': True, 'ms': 1.071332000719849}
+{'part': 'ga', 'impl': 'native', 'n': 10000, 'd': 20, 'cpus': 6, 'identical_to_1_thread': True, 'ms': 0.8319769985973835}
+{'part': 'ga', 'impl': 'native', 'n': 10000, 'd': 20, 'cpus': 8, 'identical_to_1_thread': True, 'ms': 0.7900760028860532}
+{'part': 'ga', 'impl': 'native', 'n': 10000, 'd': 20, 'cpus': 12, 'identical_to_1_thread': True, 'ms': 0.6703710023430176}
+{'part': 'ga', 'impl': 'deap', 'n': 10000, 'd': 20, 'cpus': 1, 'ms': 102.18866299692309}
+{'part': 'ga', 'impl': 'python', 'n': 10000, 'd': 20, 'cpus': 1, 'ms': 119.5097009986057}
+{'part': 'ga', 'impl': 'native', 'n': 100000, 'd': 20, 'cpus': 1, 'identical_to_1_thread': True, 'ms': 19.304882000142243}
+{'part': 'ga', 'impl': 'native', 'n': 100000, 'd': 20, 'cpus': 2, 'identical_to_1_thread': True, 'ms': 13.029761998041067}
+{'part': 'ga', 'impl': 'native', 'n': 100000, 'd': 20, 'cpus': 4, 'identical_to_1_thread': True, 'ms': 11.673399996652734}
+{'part': 'ga', 'impl': 'native', 'n': 100000, 'd': 20, 'cpus': 6, 'identical_to_1_thread': True, 'ms': 10.186059000261594}
+{'part': 'ga', 'impl': 'native', 'n': 100000, 'd': 20, 'cpus': 8, 'identical_to_1_thread': True, 'ms': 9.43538399587851}
+{'part': 'ga', 'impl': 'native', 'n': 100000, 'd': 20, 'cpus': 12, 'identical_to_1_thread': True, 'ms': 8.49783399462467}
+{'part': 'ga', 'impl': 'deap', 'n': 100000, 'd': 20, 'cpus': 1, 'ms': 1406.8711049985723}
+{'part': 'metrics', 'impl': 'native', 'n': 1000, 'cpus': 1, 'accuracy_ms': 0.0007139969966374338, 'mse_ms': 0.0009750001481734216}
+{'part': 'metrics', 'impl': 'native', 'n': 1000, 'cpus': 12, 'accuracy_ms': 0.006837995897512883, 'mse_ms': 0.00971899862634018}
+{'part': 'metrics', 'impl': 'sklearn', 'n': 1000, 'cpus': 1, 'accuracy_ms': 0.10281499999109656, 'mse_ms': 0.07229800394270569}
+{'part': 'metrics', 'impl': 'native', 'n': 100000, 'cpus': 1, 'accuracy_ms': 0.018224003724753857, 'mse_ms': 0.04118400102015585}
+{'part': 'metrics', 'impl': 'native', 'n': 100000, 'cpus': 12, 'accuracy_ms': 0.0126309969346039, 'mse_ms': 0.01536300260340795}
+{'part': 'metrics', 'impl': 'sklearn', 'n': 100000, 'cpus': 1, 'accuracy_ms': 2.271500001370441, 'mse_ms': 0.18019300478044897}
+{'part': 'metrics', 'impl': 'native', 'n': 10000000, 'cpus': 1, 'accuracy_ms': 5.7667670043883845, 'mse_ms': 6.306591996690258}
+{'part': 'metrics', 'impl': 'native', 'n': 10000000, 'cpus': 12, 'accuracy_ms': 2.3287660005735233, 'mse_ms': 2.3825989992474206}
+{'part': 'metrics', 'impl': 'sklearn', 'n': 10000000, 'cpus': 1, 'accuracy_ms': 236.97719800111372, 'mse_ms': 27.310235003824346}
+{'part': 'knn', 'impl': 'native', 'n': 1000, 'cpus': 1, 'ms': 3.4430290033924393}
+{'part': 'knn', 'impl': 'native', 'n': 1000, 'cpus': 12, 'ms': 0.7465390008292161}
+{'part': 'knn', 'impl': 'numpy', 'n': 1000, 'cpus': 1, 'ms': 64.03139000030933}
+{'part': 'knn', 'impl': 'native', 'n': 10000, 'cpus': 1, 'ms': 30.576617995393462}
+{'part': 'knn', 'impl': 'native', 'n': 10000, 'cpus': 12, 'ms': 7.313524001801852}
+{'part': 'knn', 'impl': 'numpy', 'n': 10000, 'cpus': 1, 'ms': 785.2094769987161}
+
+GA, ms por generación (nativo por nº de hilos):
+cpus        1       2       4       6      8      12
+n                                                   
+100      0.013   0.018   0.013   0.029  0.035  0.040
+1000     0.166   0.174   0.062   0.054  0.050  0.053
+10000    1.683   1.143   1.071   0.832  0.790  0.670
+100000  19.305  13.030  11.673  10.186  9.435  8.498
+
+Speedup S(p) = T(1)/T(p) del nativo:
+cpus     1     2     4     6     8     12
+n                                        
+100     1.0  0.74  1.05  0.47  0.39  0.33
+1000    1.0  0.95  2.69  3.05  3.31  3.16
+10000   1.0  1.47  1.57  2.02  2.13  2.51
+100000  1.0  1.48  1.65  1.90  2.05  2.27
+
+Frente a DEAP y Python puro (ms):
+impl        deap   python  native_1  native_max  deap/native_1  deap/native_max
+n                                                                              
+100        0.850    1.098     0.013       0.040         63.519           20.990
+1000       9.284   10.949     0.166       0.053         55.900          176.646
+10000    102.189  119.510     1.683       0.670         60.702          152.436
+100000  1406.871      NaN    19.305       8.498         72.876          165.556
+
+Población idéntica a la de 1 hilo: True
+
+metrics (ms):
+         accuracy_ms                       mse_ms                    
+impl        native_1 native_12 sklearn_1 native_1 native_12 sklearn_1
+n                                                                    
+1000          0.0007    0.0068    0.1028   0.0010    0.0097    0.0723
+100000        0.0182    0.0126    2.2715   0.0412    0.0154    0.1802
+10000000      5.7668    2.3288  236.9772   6.3066    2.3826   27.3102
+
+knn (ms):
+            ms                    
+impl  native_1 native_12   numpy_1
+n                                 
+1000    3.4430    0.7465   64.0314
+10000  30.5766    7.3135  785.2095

@@ -1,0 +1,15 @@
+---
+// Cifra medida: valor grande en Audiowide y, debajo, de dónde sale. tone: accent | glow | gold | rose.
+interface Props {
+  value: string;
+  tone?: 'accent' | 'glow' | 'gold' | 'rose';
+  size?: 'md' | 'lg';
+}
+const { value, tone = 'accent', size = 'md' } = Astro.props;
+const color = { accent: 'text-accent', glow: 'text-glow', gold: 'text-gold', rose: 'text-rose' }[tone];
+const scale = size === 'lg' ? 'text-6xl sm:text-7xl' : 'text-4xl sm:text-5xl';
+---
+<div data-reveal>
+  <p class:list={['num font-display leading-none', color, scale]}>{value}</p>
+  <p class="mt-2 max-w-[30ch] text-sm leading-snug text-soft"><slot /></p>
+</div>

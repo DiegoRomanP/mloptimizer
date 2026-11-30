@@ -7,9 +7,9 @@ class IndividualUtils:
     def __init__(self, hyperparam_space: HyperparameterSpace = None, estimator_class=None, mlopt_seed=None):
         self.hyperparam_space = hyperparam_space
         self.estimator_class = estimator_class
+        # No se re-siembra el RNG global aquí: GeneticAlgorithm/Optimizer lo siembran una vez.
+        # Re-sembrar en cada instancia reiniciaba la secuencia aleatoria en cada individuo.
         self.mlopt_seed = mlopt_seed
-        if self.mlopt_seed is not None:
-            random.seed(self.mlopt_seed)
 
     def get_clf(self, individual):
         individual_dict = self.individual2dict(individual)
@@ -61,7 +61,7 @@ class IndividualUtils:
         params : dict
             Dictionary of hyperparameter values (e.g., {'max_depth': 10, 'max_features': 0.2})
         pcls : class, optional
-            The individual class to use (e.g., creator.Individual)
+            The individual class to use (e.g., GeneticAlgorithm.Individual)
 
         Returns
         -------

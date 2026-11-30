@@ -414,3 +414,7 @@ dockerfile
 openml_*.png
 openml_*.csv
 openml_*.tex
+
+catboost_info/
+# Copy of the original library, regenerated with git archive (experimento-1/Results.md)
+experimento-1/baseline/

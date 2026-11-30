@@ -10,6 +10,10 @@ jobs:
       matrix:
         python-version: [3.9, '3.10', 3.11, 3.12, 3.13]
         os: [ubuntu-latest]
+        # 1: extensión C++/OpenMP compilada; 0: referencia en Python puro (sin compilador)
+        native: ['0', '1']
+    env:
+      MLOPT_NATIVE: ${{ matrix.native }}
 
 
     steps:
@@ -38,6 +42,12 @@ jobs:
 
       - name: Install mlflow
         run: pip install mlflow
+
+      - name: Build the native extension
+        if: matrix.native == '1'
+        run: |
+          pip install -e .
+          python -c "import mloptimizer._native as n; assert n.AVAILABLE, 'native extension not built'"
 
 
       - name: Set PYTHONPATH

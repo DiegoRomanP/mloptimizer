@@ -1,5 +1,71 @@
 [build-system]
-# These are the assumed default build requirements from pip:
-# https://pip.pypa.io/en/stable/reference/pip/#pep-517-and-518-support
-requires = ["setuptools>=40.8.0", "wheel"]
-build-backend = "setuptools.build_meta"
+requires = ["scikit-build-core>=0.10", "pybind11>=2.12"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "mloptimizer"
+dynamic = ["version"]
+description = "mloptimizer is a Python library for optimizing hyperparameters of machine learning algorithms using genetic algorithms."
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Antonio Caparrini López" }, { name = "Javier Arroyo Gallardo" }]
+requires-python = ">=3.9, <3.14"
+keywords = ["xgboost", "genetic", "deap"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: C++",
+    "Operating System :: OS Independent",
+]
+# Mantener en sincronía con requirements.txt (lo siguen usando CI y docs)
+dependencies = [
+    "catboost>=1.1.1",
+    "deap>=1.3.3",
+    "joblib>=1.2.0",
+    "kaleido==0.2.1",
+    "numpy",
+    "pandas>=1.5.3",
+    "plotly>=5.15.0",
+    "matplotlib<3.10.0",
+    "python-dateutil>=2.8.1",
+    "pytz>=2022.7.1",
+    "scikit-learn>=1.2.1,<=1.5.2",
+    "scipy>=1.10.0",
+    "seaborn==0.12.2",
+    "six>=1.15.0",
+    "tqdm",
+    "xgboost>=1.7.3",
+]
+
+[project.optional-dependencies]
+dev = ["keras>=2.13.1rc0", "mlflow", "pytest-cov", "pytest-mock"]
+mpi = ["mpi4py>=3.1"]
+docs = [
+    "sphinx-autoapi", "sphinx-favicon", "sphinx-gallery==0.14.0", "pydata-sphinx-theme", "sphinx_mdinclude",
+    "sphinxcontrib-mermaid", "tensorflow>=2.12.0", "hyperopt", "ucimlrepo", "sphinx-github-changelog",
+]
+
+[project.urls]
+Source = "https://github.com/Caparrini/mloptimizer"
+Paper = "https://doi.org/10.1016/j.softx.2026.102567"
+
+[tool.scikit-build]
+minimum-version = "build-system.requires"
+cmake.source-dir = "src/native"
+build-dir = "build/{wheel_tag}"
+wheel.packages = ["mloptimizer"]
+# .gitignore ignora test_*.py; los tests viajan en el paquete (pytest --pyargs mloptimizer)
+sdist.include = ["src/native", "mloptimizer/test/**/test_*.py"]
+
+[tool.scikit-build.metadata.version]
+provider = "scikit_build_core.metadata.regex"
+input = "mloptimizer/VERSION"
+regex = "(?P<value>[^\\s]+)"
