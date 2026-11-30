@@ -142,9 +142,8 @@ int resolve(int n_threads) {
 #endif
 }
 
-py::tuple forest_fit(carray<uint8_t> X, carray<int32_t> y, carray<int32_t> n_bins, int n_classes, int n_trees,
-                     int max_depth, int min_samples_leaf, int max_features, double max_samples,
-                     double min_impurity_decrease, bool bootstrap, uint64_t seed, int n_threads) {
+void check_forest_args(const carray<uint8_t>& X, const carray<int32_t>& y, const carray<int32_t>& n_bins,
+                       int n_classes, int n_trees, int min_samples_leaf, int max_features) {
     if (X.ndim() != 2) throw std::invalid_argument("X must be 2-D (n x p) uint8 codes");
     const int64_t n = X.shape(0), p = X.shape(1);
     if (y.size() != n || n_bins.size() != p || n == 0 || p == 0)
@@ -154,6 +153,14 @@ py::tuple forest_fit(carray<uint8_t> X, carray<int32_t> y, carray<int32_t> n_bin
     const int32_t* Y = y.data();
     for (int64_t i = 0; i < n; ++i)
         if (Y[i] < 0 || Y[i] >= n_classes) throw std::invalid_argument("labels must be encoded as 0..n_classes-1");
+}
+
+py::tuple forest_fit(carray<uint8_t> X, carray<int32_t> y, carray<int32_t> n_bins, int n_classes, int n_trees,
+                     int max_depth, int min_samples_leaf, int max_features, double max_samples,
+                     double min_impurity_decrease, bool bootstrap, uint64_t seed, int n_threads) {
+    check_forest_args(X, y, n_bins, n_classes, n_trees, min_samples_leaf, max_features);
+    const int64_t n = X.shape(0), p = X.shape(1);
+    const int32_t* Y = y.data();
     const int64_t n_draw = bootstrap ? std::max<int64_t>(1, static_cast<int64_t>(std::llround(max_samples * n))) : n;
     const FitParams prm{n, p, n_classes, n, max_depth, min_samples_leaf, max_features, min_impurity_decrease};
     const uint8_t* Xp = X.data();
@@ -227,6 +234,73 @@ carray<double> forest_predict_proba(carray<uint8_t> X, carray<int32_t> nodes, ca
     return out;
 }
 
+// K-fold CV in one call: the k * n_trees trees (fold f trains on the rows whose fold id is
+// not f) are built in a single OpenMP region, then every row is predicted by the trees of
+// its own fold. Tree t of fold f draws from CounterRng(seed, t, f), so fold 0 matches
+// forest_fit on its training rows, and the result does not depend on n_threads.
+carray<int32_t> forest_cv(carray<uint8_t> X, carray<int32_t> y, carray<int32_t> fold, int n_folds,
+                          carray<int32_t> n_bins, int n_classes, int n_trees, int max_depth, int min_samples_leaf,
+                          int max_features, double max_samples, double min_impurity_decrease, bool bootstrap,
+                          uint64_t seed, int n_threads) {
+    check_forest_args(X, y, n_bins, n_classes, n_trees, min_samples_leaf, max_features);
+    const int64_t n = X.shape(0), p = X.shape(1);
+    if (fold.size() != n || n_folds < 2) throw std::invalid_argument("fold needs n ids and n_folds >= 2");
+    const int32_t* Fd = fold.data();
+    std::vector<std::vector<int64_t>> train(n_folds);
+    for (int64_t i = 0; i < n; ++i) {
+        if (Fd[i] < 0 || Fd[i] >= n_folds) throw std::invalid_argument("fold ids must be in 0..n_folds-1");
+        for (int f = 0; f < n_folds; ++f)
+            if (f != Fd[i]) train[f].push_back(i);
+    }
+    for (auto& tr : train)
+        if (tr.empty()) throw std::invalid_argument("every fold needs training rows");
+
+    const uint8_t* Xp = X.data();
+    const int32_t* Y = y.data();
+    const int32_t* B = n_bins.data();
+    const int64_t tasks = static_cast<int64_t>(n_folds) * n_trees;
+    std::vector<Tree> trees(tasks);  // trees[f * n_trees + t]
+    carray<int32_t> out(n);
+    int32_t* O = out.mutable_data();
+    const int threads = resolve(n_threads);
+    {
+        py::gil_scoped_release release;
+#pragma omp parallel for schedule(dynamic) num_threads(threads)
+        for (int64_t task = 0; task < tasks; ++task) {
+            const int f = static_cast<int>(task / n_trees), t = static_cast<int>(task % n_trees);
+            const std::vector<int64_t>& rows = train[f];
+            const int64_t m = static_cast<int64_t>(rows.size());
+            const int64_t n_draw =
+                bootstrap ? std::max<int64_t>(1, static_cast<int64_t>(std::llround(max_samples * m))) : m;
+            const FitParams prm{m, p, n_classes, m, max_depth, min_samples_leaf, max_features, min_impurity_decrease};
+            CounterRng rng(seed, static_cast<uint64_t>(t), static_cast<uint64_t>(f));
+            std::vector<int64_t> idx(n_draw);
+            for (int64_t i = 0; i < n_draw; ++i) idx[i] = rows[bootstrap ? rng.below(m) : i];
+            Builder(Xp, Y, B, prm, rng).build(idx, 0, n_draw, 0, trees[task]);
+        }
+#pragma omp parallel num_threads(threads)
+        {
+            std::vector<double> proba(n_classes);
+#pragma omp for schedule(static)
+            for (int64_t i = 0; i < n; ++i) {
+                std::fill(proba.begin(), proba.end(), 0.0);
+                for (int t = 0; t < n_trees; ++t) {
+                    const Tree& tr = trees[static_cast<int64_t>(Fd[i]) * n_trees + t];
+                    int32_t node = 0;
+                    while (tr.nodes[node].feature >= 0) {
+                        const Node& nd = tr.nodes[node];
+                        node = Xp[i * p + nd.feature] <= nd.threshold ? nd.left : nd.right;
+                    }
+                    for (int c = 0; c < n_classes; ++c) proba[c] += tr.values[node * n_classes + c];
+                }
+                // Primer máximo, como argmax de numpy sobre predict_proba
+                O[i] = static_cast<int32_t>(std::max_element(proba.begin(), proba.end()) - proba.begin());
+            }
+        }
+    }
+    return out;
+}
+
 }  // namespace
 
 void register_forest(py::module_& m) {
@@ -237,4 +311,9 @@ void register_forest(py::module_& m) {
           "Fit a histogram random forest on uint8 codes; returns (nodes[n x 4], values[n x k], roots).");
     m.def("forest_predict_proba", &forest_predict_proba, py::arg("X"), py::arg("nodes"), py::arg("values"),
           py::arg("roots"), py::arg("n_threads") = 0);
+    m.def("forest_cv", &forest_cv, py::arg("X"), py::arg("y"), py::arg("fold"), py::arg("n_folds"),
+          py::arg("n_bins"), py::arg("n_classes"), py::arg("n_trees"), py::arg("max_depth"),
+          py::arg("min_samples_leaf"), py::arg("max_features"), py::arg("max_samples"),
+          py::arg("min_impurity_decrease"), py::arg("bootstrap"), py::arg("seed"), py::arg("n_threads") = 0,
+          "K-fold CV of the histogram forest; returns the out-of-fold class index of every row.");
 }

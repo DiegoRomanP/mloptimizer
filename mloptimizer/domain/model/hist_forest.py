@@ -68,7 +68,8 @@ class HistRandomForestClassifier(ClassifierMixin, BaseEstimator):
             codes[:, f] = np.searchsorted(edges, X[:, f], side="right")
         return codes
 
-    def fit(self, X, y):
+    def _prepare(self, X, y):
+        """Validate, learn classes and bin edges; return the args shared by forest_fit/forest_cv."""
         from mloptimizer import _native
         if not hasattr(_native, "forest_fit"):
             raise ImportError("HistRandomForestClassifier needs the compiled mloptimizer._native extension")
@@ -83,12 +84,31 @@ class HistRandomForestClassifier(ClassifierMixin, BaseEstimator):
         self.bin_edges_ = [np.unique(np.quantile(X[:, f], qs)) for f in range(X.shape[1])]
         n_bins = np.array([len(e) + 1 for e in self.bin_edges_], dtype=np.int32)
         seed = np.random.RandomState(self.random_state).randint(2 ** 31)
-        self.nodes_, self.values_, self.roots_ = _native.forest_fit(
-            self._bin(X), y_enc.astype(np.int32), n_bins, len(self.classes_), int(self.n_estimators),
-            0 if self.max_depth is None else int(self.max_depth), int(self.min_samples_leaf),
-            self._n_features_per_split(X.shape[1]), 1.0 if self.max_samples is None else float(self.max_samples),
-            float(self.min_impurity_decrease), bool(self.bootstrap), int(seed), max(0, int(self.n_jobs)))
+        return _native, self._bin(X), y_enc.astype(np.int32), dict(
+            n_bins=n_bins, n_classes=len(self.classes_), n_trees=int(self.n_estimators),
+            max_depth=0 if self.max_depth is None else int(self.max_depth),
+            min_samples_leaf=int(self.min_samples_leaf), max_features=self._n_features_per_split(X.shape[1]),
+            max_samples=1.0 if self.max_samples is None else float(self.max_samples),
+            min_impurity_decrease=float(self.min_impurity_decrease), bootstrap=bool(self.bootstrap),
+            seed=int(seed), n_threads=max(0, int(self.n_jobs)))
+
+    def fit(self, X, y):
+        native, codes, y_enc, args = self._prepare(X, y)
+        self.nodes_, self.values_, self.roots_ = native.forest_fit(codes, y_enc, **args)
         return self
+
+    def _cv_predict(self, X, y, fold, n_folds):
+        """
+        Out-of-fold predictions of a K-fold CV in one native call (``forest_cv``).
+
+        ``fold[i]`` is the test fold of row i. All folds' trees are built in one OpenMP
+        region. The bins are computed once on the whole ``X`` (quantiles only, no labels),
+        as ``lightgbm.cv`` does, so scores can differ slightly from fitting each fold
+        separately. Leaves the estimator unfitted for prediction.
+        """
+        native, codes, y_enc, args = self._prepare(X, y)
+        pred = native.forest_cv(codes, y_enc, np.asarray(fold, dtype=np.int32), int(n_folds), **args)
+        return self.classes_[pred]
 
     def predict_proba(self, X):
         from mloptimizer import _native
