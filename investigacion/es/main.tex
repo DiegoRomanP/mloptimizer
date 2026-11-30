@@ -1,0 +1,636 @@
+\documentclass[5p,times]{elsarticle}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-noshorthands,es-tabla,es-nodecimaldot]{babel}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit}
+\usepackage[hidelinks]{hyperref}
+\usepackage{url}
+\usepackage{microtype}
+\setlength{\emergencystretch}{3em}
+\renewcommand{\UrlFont}{\ttfamily\small}
+
+\graphicspath{{../figures/}}
+\journal{SoftwareX}
+
+\lstset{language=Python,basicstyle=\ttfamily\scriptsize,keywordstyle=\color{blue!60!black},
+  commentstyle=\color{gray},stringstyle=\color{teal!70!black},frame=single,columns=fullflexible,
+  breaklines=true,showstringspaces=false}
+\renewcommand{\lstlistingname}{Listado}
+
+\newcommand{\x}{$\times$}
+
+\begin{document}
+\sloppy
+
+\abstracttitle{Resumen}
+\keywordtitle{Palabras clave}
+\begin{frontmatter}
+
+\title{mloptimizer paralelo: paralelismo multinivel, kernels nativos y aceleraciones reproducibles para la optimización genética de hiperparámetros}
+
+\author{Diego Roman}
+\affiliation{organization={Universidad Nacional de Ingenier\'ia},
+  city={Lima}, country={Perú}}
+
+\begin{abstract}
+La optimización genética de hiperparámetros dedica casi todo su tiempo a entrenar modelos. Sin
+embargo, la librería de código abierto mloptimizer solo la paraleliza al nivel de individuos
+completos, y así alcanza un speedup de 2.22\x{} con 12 núcleos y una fracción serial de Amdahl de
+0.45. Este artículo presenta un fork de mloptimizer que ataca el problema en todos los niveles.
+Corrige defectos del algoritmo genético y añade una caché de fitness. Divide la evaluación en tareas
+(individuo, fold) y controla la sobresuscripción de hilos. Una interfaz ask/tell da acceso a
+algoritmos de búsqueda alternativos, a la evaluación asíncrona y a la multi-fidelidad. Una extensión
+opcional en C++17/OpenMP aporta los operadores de variación, las métricas, un modelo sustituto y un
+bosque aleatorio basado en histogramas con validación cruzada fusionada. Por último, incluye un
+modelo de islas sobre MPI. Todos los caminos paralelos son deterministas: un generador de números
+aleatorios basado en contador hace que los resultados no dependan del número de procesos ni de
+hilos. Con cargas fijas, la búsqueda completa sobre un bosque aleatorio baja de 94.6\,s a 14.0\,s
+(6.7\x) sin perder accuracy en datos reservados. En un conjunto real de 581\,012 filas (Covertype),
+el protocolo completo del artículo original es 1.94\x{} más rápido con el bosque nativo
+($p=0.025$) y 1.48\x{} más rápido con XGBoost ($p=0.028$), y la calidad del modelo es igual o mejor
+en las seis configuraciones.
+\end{abstract}
+
+\begin{keyword}
+Optimización de hiperparámetros \sep Algoritmos genéticos \sep Computación paralela \sep OpenMP \sep MPI \sep Reproducibilidad
+\end{keyword}
+
+\end{frontmatter}
+
+\begin{table*}[!t]
+{\centering\textbf{Metadatos del código}\par\smallskip}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}l X X@{}}
+\toprule
+N.º & Descripción del metadato & Metadato \\
+\midrule
+C1 & Versión actual del código & v0.9.4 + fork (commit \texttt{37dc924}) \\
+C2 & Enlace permanente al repositorio de esta versión & \url{https://github.com/DiegoRomanP/mloptimizer} \\
+C3 & Enlace permanente a la cápsula reproducible & \texttt{benchmarks/}, \texttt{experimento-1/}, \texttt{experimento-2/} en el repositorio \\
+C4 & Licencia & MIT \\
+C5 & Sistema de control de versiones & git \\
+C6 & Lenguajes, herramientas y servicios & Python; C++17; OpenMP; pybind11; MPI (mpi4py); DEAP; scikit-learn; XGBoost \\
+C7 & Requisitos de compilación, entornos y dependencias & Python 3.9--3.13; CMake y un compilador C++17 mediante scikit-build-core (OpenMP opcional); Linux, macOS, Windows \\
+C8 & Enlace a la documentación para desarrolladores & \texttt{README.md}, \texttt{benchmarks/REPORT.md} y \texttt{docs/} en el repositorio \\
+C9 & Contacto para preguntas & \url{https://github.com/DiegoRomanP/mloptimizer/issues} \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+%======================================================================
+\section{Motivación y relevancia}
+
+Los hiperparámetros determinan cómo un algoritmo de aprendizaje ajusta sus parámetros, e influyen
+mucho en la generalización \cite{bergstra2012random}. Los métodos basados en poblaciones, como los
+algoritmos genéticos (GA), son una alternativa consolidada a la búsqueda en rejilla, aleatoria y
+bayesiana. Manejan espacios mixtos y de alta dimensión, y se paralelizan de forma natural, porque los
+individuos de una generación son independientes \cite{alba2002parallel}. La librería mloptimizer
+\cite{caparrini2026mloptimizer} implementa la optimización de hiperparámetros con GA sobre DEAP
+\cite{fortin2012deap}, con una interfaz de scikit-learn \cite{pedregosa2011sklearn}, y permite
+evaluar los individuos en paralelo.
+
+Cada evaluación de fitness de un GA entrena y valida por validación cruzada un modelo. Con un bosque
+aleatorio sobre un conjunto de 10\,000 filas, el paso de variación del GA cuesta milisegundos por
+generación, mientras que el entrenamiento cuesta segundos por individuo. Acelerar una búsqueda es,
+por tanto, una cuestión de cómo se reparte el trabajo de entrenamiento y de cuánto se evita. Nuestras
+mediciones de partida de la librería original muestran tres limitaciones. Primera, el paralelismo es
+por individuo, con una barrera al final de cada generación. Con 12 procesos alcanza un speedup de
+2.22\x{}, y un ajuste de Amdahl \cite{amdahl1967} da una fracción serial $f\approx0.45$, porque el
+modelo más lento de cada generación deja núcleos ociosos. Segunda, el GA tiene defectos que
+desperdician su presupuesto. Los hijos idénticos a un individuo ya evaluado se vuelven a entrenar
+(entre el 29 y el 43\,\% de las evaluaciones en nuestros experimentos), el elitismo no conserva al
+mejor individuo y el historial de la población se reconstruye en $O(G^2)$. Tercera, los modelos que
+son multihilo por sí mismos, como XGBoost \cite{chen2016xgboost}, se ejecutan con todos los hilos
+dentro de cada proceso trabajador. La sobresuscripción resultante hace que un solo entrenamiento de
+XGBoost sea hasta 12 veces más lento.
+
+Este trabajo, realizado para un curso de programación paralela, presenta un fork de mloptimizer que
+resuelve estas limitaciones en cuatro niveles: algoritmo, tarea, hilo y nodo. Cada nivel se mide por
+separado con métricas estándar de rendimiento paralelo, y la búsqueda completa se valida frente a la
+librería original con el protocolo del artículo original. Las contribuciones son:
+\begin{itemize}
+\item un GA corregido con caché de fitness, y un motor de evaluación que planifica tareas
+  (individuo, fold) sin sobresuscripción de hilos;
+\item una interfaz ask/tell con seis algoritmos de búsqueda adicionales, evaluación asíncrona,
+  multi-fidelidad y cribado con modelo sustituto;
+\item una extensión opcional en C++17/OpenMP con kernels deterministas, entre ellos un bosque
+  aleatorio basado en histogramas y una validación cruzada nativa fusionada;
+\item un modelo de islas sobre MPI \cite{mpi41,dalcin2021mpi4py} con migración asíncrona en anillo;
+\item un banco de pruebas reproducible y dos experimentos con datos reales y pruebas estadísticas
+  pareadas.
+\end{itemize}
+
+%======================================================================
+\section{Descripción del software}
+
+\subsection{Arquitectura del software}
+
+El fork conserva la arquitectura en capas de mloptimizer (interfaces, aplicación, dominio e
+infraestructura) y su punto de entrada público, \texttt{GeneticSearch}. El código de usuario
+existente funciona sin cambios, y el valor por defecto \texttt{algorithm="ga"} sigue usando DEAP, de
+modo que los resultados originales se reproducen exactamente. La Fig.~\ref{fig:arch} muestra dónde
+vive cada nivel de paralelismo. La capa de dominio contiene los algoritmos de búsqueda detrás de una
+interfaz ask/tell, las funciones de evaluación y el modelo nativo. La capa de infraestructura
+contiene el \texttt{EvaluationEngine}, que gestiona el pool de procesos, y el modelo de islas MPI. El
+módulo compilado opcional \texttt{mloptimizer.\_native} se construye con scikit-build-core y
+pybind11 \cite{pybind11}. Si la extensión no está compilada, o si se define \texttt{MLOPT\_NATIVE=0},
+un respaldo en Python puro reproduce los kernels que tienen equivalente.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[font=\scriptsize, box/.style={draw, rounded corners=2pt, align=center,
+  minimum height=6mm, text width=#1}, box/.default=36mm, >=Stealth]
+\node[box=78mm, fill=blue!8] (api) {\textbf{Interfaces}: \texttt{GeneticSearch} (\texttt{n\_jobs}, \texttt{algorithm}, \texttt{fidelity}, \texttt{surrogate})};
+\node[box=78mm, fill=blue!4, below=3mm of api] (app) {\textbf{Aplicación}: \texttt{OptimizerService}, informes, seguimiento con MLflow};
+\node[box, fill=green!8, below left=3mm and -38mm of app] (alg) {\textbf{Algoritmos (ask/tell)}\\ga, de, cma\_es, pso, steady\_state, mu\_plus\_lambda, nsga2, native\_ga, native\_de};
+\node[box, fill=green!8, below right=3mm and -38mm of app] (ev) {\textbf{Evaluación}\\caché de fitness, CV, multi-fidelidad, sustituto kNN};
+\node[box, fill=orange!10, below=3mm of alg] (eng) {\textbf{EvaluationEngine}\\pool loky, tareas (individuo, fold), 1 hilo por modelo};
+\node[box, fill=orange!10, below=3mm of ev] (mpi) {\textbf{Modelo de islas}\\una isla por rank MPI, migración asíncrona en anillo};
+\node[box=78mm, fill=red!8, below=3mm of eng.south east, anchor=north] (nat) {\textbf{\texttt{mloptimizer.\_native}} (C++17 + OpenMP, RNG basado en contador): \texttt{ga\_next}, \texttt{de\_next}, métricas, \texttt{knn\_predict}, \texttt{forest\_fit}, \texttt{forest\_cv}};
+\draw[->] (api) -- (app);
+\draw[->] (app.south) -- (alg.north);
+\draw[->] (app.south) -- (ev.north);
+\draw[->] (alg) -- (eng);
+\draw[->] (ev) -- (eng);
+\draw[->] (alg.east) -- (ev.west);
+\draw[->] (eng) -- (eng|-nat.north);
+\draw[->] (mpi) -- (mpi|-nat.north);
+\end{tikzpicture}
+\caption{Arquitectura del fork y nivel en el que trabaja cada componente: algoritmo (verde), tarea y
+nodo (naranja) e hilo (rojo).}
+\label{fig:arch}
+\end{figure}
+
+\subsection{Nivel de algoritmo: correcciones del GA y caché de fitness}
+
+Se corrigieron tres defectos del GA original. El generador aleatorio global se volvía a sembrar
+dentro del bucle, el elitismo podía perder al mejor individuo y \texttt{population\_2\_df}
+reconstruía todo el historial en cada generación, lo que es $O(G^2)$. Una caché de fitness indexada
+por el genoma decodificado evita volver a entrenar configuraciones ya evaluadas. Con un genoma de 20
+genes y 200 generaciones, el motor del GA baja de 51.3 a 2.1\,ms por generación (24\x), y con el
+mismo presupuesto el número de modelos entrenados baja de 90 a 69. La parada temprana y la siembra
+también se hicieron deterministas.
+
+\subsection{Nivel de tarea: el motor de evaluación}
+
+El \texttt{EvaluationEngine} sustituye el \texttt{map} de \texttt{joblib} por individuo por un pool
+\texttt{loky} persistente con dos granularidades. Con \texttt{parallel\_granularity="fold"}, cada par
+(individuo, fold) es una tarea. Una generación de $N$ individuos y $k$ folds expone así $kN$ tareas
+pequeñas en lugar de $N$ grandes, lo que reparte mejor la carga entre núcleos cuando el coste de
+entrenamiento varía entre individuos. El motor fija cada modelo a un hilo (\texttt{n\_jobs=1},
+\texttt{nthread=1}) cuando el pool ya ocupa todos los núcleos, y eso elimina la sobresuscripción.
+Como la asignación de folds y el estado aleatorio no dependen de la planificación, la misma semilla
+da los mismos \texttt{best\_params\_} con \texttt{n\_jobs=1} y con \texttt{n\_jobs>1}.
+
+\subsection{Algoritmos de búsqueda, asincronía y multi-fidelidad}
+
+El bucle de búsqueda se separó de DEAP mediante una interfaz ask/tell
+(\texttt{SearchAlgorithm.ask(n)} y \texttt{tell(genomes, scores)}). Admite evolución diferencial (DE)
+\cite{storn1997de}, CMA-ES \cite{hansen2001cma}, optimización por enjambre de partículas (PSO)
+\cite{kennedy1995pso}, steady-state, $(\mu+\lambda)$, islas y NSGA-II \cite{deb2002nsga2}. Con
+\texttt{async\_eval=True}, los algoritmos steady-state reciben cada resultado en cuanto termina su
+tarea, lo que elimina la barrera de generación. La multi-fidelidad (\texttt{fidelity=0.25}) criba
+todos los candidatos con una submuestra del 25\,\% de las filas y solo entrena del todo al mejor
+tercio, en la línea de successive halving \cite{li2018hyperband}. Un modelo sustituto de $k$ vecinos
+más cercanos (\texttt{surrogate=True}) criba los candidatos con las puntuaciones ya observadas.
+
+\subsection{Nivel de hilo: kernels nativos}
+
+La extensión nativa implementa con OpenMP \cite{dagum1998openmp}:
+\begin{itemize}
+\item \texttt{ga\_next} y \texttt{de\_next}: un paso de variación completo del GA (torneo, cruce en
+  dos puntos, mutación gaussiana entera) y de DE (\texttt{rand/1/bin}). Se exponen como
+  \texttt{algorithm="native\_ga"} y \texttt{"native\_de"}.
+\item Reducciones para accuracy, balanced accuracy, matriz de confusión y MAE/MSE, y el predictor
+  kNN ponderado por distancia que usa el modelo sustituto.
+\item \texttt{HistRandomForestClassifier}, un bosque aleatorio compatible con scikit-learn. Las
+  características se discretizan una sola vez en hasta 255 intervalos por cuantiles, y cada árbol se
+  construye con histogramas por nodo, como en LightGBM \cite{ke2017lightgbm}, en lugar de ordenar en
+  cada nodo \cite{breiman2001rf}. Los árboles se construyen en paralelo.
+\item \texttt{forest\_cv}: una validación cruzada de $k$ folds del bosque, fusionada. La
+  discretización se hace una vez, y los $k\cdot T$ árboles de todos los folds comparten una sola
+  región OpenMP con planificación dinámica. Después, las predicciones fuera de fold se agregan en un
+  segundo bucle paralelo sin condiciones de carrera. \texttt{make\_crossval\_eval} la usa
+  automáticamente cuando el particionador divide las filas en una partición (\texttt{KFold},
+  \texttt{StratifiedKFold}), y si no, vuelve al entrenamiento por fold. Discretizar con todas las
+  filas solo filtra cuantiles, nunca etiquetas, igual que \texttt{lightgbm.cv}.
+\end{itemize}
+
+El determinismo es la restricción de diseño clave. Cada número aleatorio sale de un generador
+basado en contador \cite{salmon2011random123} que mezcla (semilla, generación, índice) con
+SplitMix64 \cite{steele2014splitmix}. Así, cada individuo, trial o árbol tiene un flujo independiente,
+y el resultado no depende del número de hilos ni del orden de planificación. El respaldo en Python
+de \texttt{ga\_next} y \texttt{de\_next} reproduce la salida nativa bit a bit.
+
+\subsection{Nivel de nodo: modelo de islas sobre MPI}
+
+\texttt{mpi\_island\_search} ejecuta una isla (una búsqueda ask/tell independiente con su propio
+pool) por rank MPI \cite{alba2002parallel}. Cada $m$ generaciones, cada isla envía sus $k$ mejores
+individuos al siguiente rank de un anillo con envíos no bloqueantes, e incorpora los migrantes que ya
+han llegado, de modo que ninguna isla espera a otra. Una reducción final devuelve el mejor global.
+
+\subsection{Reproducibilidad y verificación}
+
+La batería de pruebas contiene 374 tests que pasan con la extensión y 345 (más 2 omitidos) que pasan
+sin ella (\texttt{MLOPT\_NATIVE=0}). La integración continua ejecuta ambos modos. Los tests
+comprueban:
+\begin{itemize}
+\item que los kernels nativos dan una salida idéntica bit a bit con 1, 2 y 12 hilos;
+\item la igualdad con el respaldo en Python;
+\item que las métricas nativas son iguales a las de scikit-learn hasta $10^{-12}$;
+\item que las búsquedas secuenciales y paralelas dan resultados idénticos.
+\end{itemize}
+Nueve tests de la batería original (gráficas con pandas/seaborn y Keras) ya fallaban antes de este
+trabajo por el entorno.
+
+%======================================================================
+\section{Ejemplo ilustrativo}
+
+El Listado~\ref{lst:example} optimiza un bosque aleatorio con el modelo nativo, evaluación paralela
+y DE nativo. Frente a la librería original, los únicos argumentos nuevos son \texttt{n\_jobs},
+\texttt{algorithm} y la clase del estimador.
+
+\begin{lstlisting}[caption={Búsqueda con el bosque nativo y DE nativo.},label={lst:example}]
+from sklearn.datasets import fetch_covtype
+from sklearn.model_selection import StratifiedKFold
+from mloptimizer.interfaces import GeneticSearch, HyperparameterSpaceBuilder
+from mloptimizer.domain.model import HistRandomForestClassifier
+from sklearn.ensemble import RandomForestClassifier
+
+X, y = fetch_covtype(return_X_y=True)
+space = HyperparameterSpaceBuilder.get_default_space(RandomForestClassifier)
+opt = GeneticSearch(
+    estimator_class=HistRandomForestClassifier,
+    hyperparam_space=space,
+    generations=11, population_size=20,
+    cv=StratifiedKFold(5, shuffle=True, random_state=42),
+    scoring="balanced_accuracy",
+    n_jobs=1,               # forest_cv usa los hilos OpenMP
+    algorithm="native_de",  # o "ga", "cma_es", "pso", ...
+    seed=42)
+opt.fit(X[:10000], y[:10000])
+print(opt.best_params_, opt.n_trials_, opt.optimization_time_)
+\end{lstlisting}
+
+Con \texttt{n\_jobs=1}, el \texttt{forest\_cv} fusionado usa todos los núcleos dentro de una sola
+región OpenMP. Con estimadores de scikit-learn o XGBoost, en cambio, \texttt{n\_jobs=-1} reparte las
+tareas (individuo, fold) entre procesos.
+
+%======================================================================
+\section{Evaluación experimental}
+
+\subsection{Entorno y métricas}
+
+Todas las mediciones se hicieron en un único portátil con un Intel Core i7-1355U. Su CPU híbrida
+tiene 2 núcleos de rendimiento con hyper-threading y 8 núcleos de eficiencia, 12 hilos hardware en
+total. El software fue Linux 6.18, Python 3.12, scikit-learn 1.5.2 y XGBoost 3.4.1. Cada
+configuración se ejecuta en su propio proceso, fijado a los $p$ primeros núcleos físicos. La mayoría
+de las configuraciones usan 3 semillas, y las variantes se intercalan por semilla para que la deriva
+térmica afecte a todas por igual. Para $p$ trabajadores se reporta
+\begin{equation}
+S(p)=\frac{T(1)}{T(p)},\qquad E(p)=\frac{S(p)}{p},\qquad
+e(p)=\frac{1/S(p)-1/p}{1-1/p},
+\end{equation}
+donde $e$ es la fracción serial determinada experimentalmente de Karp--Flatt
+\cite{karp1990flatt}, y se ajusta la ley de Amdahl $S=1/(f+(1-f)/p)$ \cite{amdahl1967}. Los speedups
+de búsqueda entre la librería original y la mejorada son la media geométrica pareada de
+$t_\text{orig}/t_\text{mej}$. Se contrastan con la prueba de rangos con signo de Wilcoxon cuando hay
+10 semillas, y con una prueba $t$ pareada sobre el logaritmo del cociente cuando hay 3, porque con 3
+semillas Wilcoxon no puede bajar de $p=0.25$ \cite{demsar2006}.
+
+\subsection{Rendimiento en cada nivel}
+
+La Tabla~\ref{tab:levels} resume el efecto medido de cada nivel. Las tablas detalladas están en
+\texttt{benchmarks/REPORT.md}.
+
+\begin{table*}[t]
+\caption{Efecto de cada nivel, medido con cargas fijas.}
+\label{tab:levels}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}l X X@{}}
+\toprule
+Nivel & Cambio & Resultado medido \\
+\midrule
+Algoritmo & Correcciones del GA, caché de fitness, historial incremental & Motor GA 51.3 $\to$ 2.1\,ms/generación (24\x); 90 $\to$ 69 modelos entrenados \\
+Tarea & Tareas (individuo, fold), sin sobresuscripción & RF, 12 procesos: $S=3.07$ frente a 2.16 por individuo; $f$ de Amdahl: 0.38 $\to$ 0.25 \\
+Algoritmo & Steady-state asíncrono & 18.6 $\to$ 15.3\,s ($-17$\,\%) \\
+Algoritmo & Multi-fidelidad (25\,\% de las filas) & synth10k: GA $-15$\,\%, DE $-7$\,\%, misma accuracy en test \\
+Algoritmo & Sustituto kNN & synth10k: GA $-12$\,\%, DE $-26$\,\%, misma accuracy en test \\
+Hilo & \texttt{ga\_next} & 56--73\x{} más rápido que DEAP con 1 hilo, hasta 177\x{} con hilos \\
+Hilo & \texttt{de\_next} & $10^4$ trials: 3419 $\to$ 0.57\,ms (1 hilo) y 0.084\,ms (12 hilos) \\
+Hilo & Métricas nativas & 15--100\x{} más rápidas que scikit-learn ($10^7$ filas: 237 $\to$ 2.3\,ms) \\
+Hilo & \texttt{HistRandomForestClassifier} & Entrenamiento 3.3--11.7\x{} más rápido que el RF de scikit-learn; búsqueda 94.6 $\to$ 14.0\,s (6.7\x) \\
+Hilo & \texttt{forest\_cv} & CV de 5 folds 1.05--1.52\x{} más rápida que un fit nativo por fold; misma accuracy ($\pm0.002$) \\
+Nodo & Islas MPI & Comunicación $<0.001$\,\% del tiempo; sin speedup en una sola máquina \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\paragraph{Escalado por tareas} La Fig.~\ref{fig:scaling} compara el escalado de una búsqueda con
+bosque aleatorio sobre WDBC. El paralelismo por individuo se satura en $S\approx2.2$, porque la
+barrera de generación espera al bosque más caro. Las tareas por fold dan cinco veces más tareas, y
+más pequeñas, y alcanzan $S=3.07$ con 12 procesos, mientras la fracción serial de Amdahl baja de 0.38
+a 0.25. La métrica de Karp--Flatt se mantiene casi constante ($\approx0.25$) al crecer $p$. Un
+$e(p)$ constante apunta a una parte serial fija (proceso padre, barrera, reentrenamiento final) y no
+a sobrecoste de comunicación. Con un árbol de decisión (cerca de 1\,ms por entrenamiento), el
+paralelismo empeora la búsqueda ($S<1$), porque despachar una tarea cuesta más que calcularla.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig1_scaling.png}
+\caption{Speedup de una búsqueda con bosque aleatorio sobre WDBC en cada nivel ("Antes" = librería
+original, "Fase 1" = correcciones del GA, "Fase 2" = motor de evaluación por fold o por individuo).}
+\label{fig:scaling}
+\end{figure}
+
+\paragraph{Kernels nativos} Un solo hilo nativo ya ejecuta el paso de variación del GA entre 56 y
+73\x{} más rápido que DEAP (Fig.~\ref{fig:nativega}). DEAP maneja listas de Python, un
+\texttt{deepcopy} por individuo y una llamada a \texttt{random()} por gen, mientras que el kernel
+trabaja sobre arrays contiguos \texttt{int32}. Con $N=100$ individuos, los hilos empeoran el paso
+porque arrancar la región paralela cuesta más que el trabajo. A partir de $N\geq1000$ compensan. El
+escalado con hilos de los kernels se aplana en 2.3--4.2\x{} con 12 hilos (Fig.~\ref{fig:threads}),
+por dos razones. Los núcleos de eficiencia entran a partir del segundo núcleo, y los hilos 11--12 son
+hyper-threads. Además, los kernels de métricas están limitados por la memoria: llegan a unos
+68\,GB/s con $10^7$ filas y a 127\,GB/s cuando los datos caben en caché. El bosque nativo y el de
+scikit-learn escalan de forma parecida (cerca de 4.2\x{} y 4.1\x). Por tanto, la ventaja del bosque
+nativo viene del algoritmo por histogramas, no de un mejor uso de los hilos. El DE en Python
+construye la lista de los otros $N-1$ índices para cada trial, lo que lo hace $O(N^2)$.
+\texttt{de\_next} elige $r_1,r_2,r_3$ por rechazo en $O(1)$ y alcanza 6.1\x{} de 1 a 12 hilos con
+$10^5$ trials. Ambos motores nativos aceleran el paso, no la búsqueda completa: un paso cuesta
+microsegundos y un entrenamiento, segundos.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig2_native_ga.png}
+\caption{Tiempo de un paso de variación del GA: DEAP, Python puro y \texttt{ga\_next} con 1--12
+hilos.}
+\label{fig:nativega}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig3_threads.png}
+\caption{Escalado con hilos de los kernels nativos (métricas, kNN, bosque) y del bosque de
+scikit-learn.}
+\label{fig:threads}
+\end{figure}
+
+\paragraph{Calidad frente a tiempo} En synth10k (bosque aleatorio, 12 CPU, 25\,\% reservado), todas
+las configuraciones alcanzan entre 0.951 y 0.956 de accuracy en los datos reservados, y las barras de
+error se solapan (Fig.~\ref{fig:quality}). Ninguna aceleración empeora la búsqueda de forma medible.
+El tiempo, en cambio, varía mucho. El bosque nativo da la mayor ganancia, de 94.6 a 14.0\,s (6.7\x),
+porque abarata cada evaluación. El modelo sustituto y la multi-fidelidad evitan entrenamientos
+completos, y ganan más con DE (120 genomas) que con el GA con caché (unos 70 entrenamientos).
+\texttt{native\_ga} no es más rápido de punta a punta, porque su flujo aleatorio explora otras
+regiones del espacio, por ejemplo otros \texttt{n\_estimators}.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig4_quality_time.png}
+\caption{Accuracy en datos reservados frente a tiempo de pared de cada configuración en synth10k
+(media $\pm$ d.e.). RF = bosque de scikit-learn, HRF = bosque nativo; +mf = multi-fidelidad,
++sur = sustituto.}
+\label{fig:quality}
+\end{figure}
+
+\paragraph{Modelo de islas} Con un presupuesto total fijo y los 12 núcleos repartidos entre las
+islas, 2 y 4 islas tardan más que una sola (199, 271 y 306\,s; Fig.~\ref{fig:mpi}, izquierda). Cada
+isla tiene su propio pool, así que los núcleos ociosos no pueden ayudar a una isla atrasada. La
+comunicación cuesta unos 0.5\,ms por rank, menos del 0.001\,\% del tiempo. El cuello de botella es el
+desequilibrio de carga, no MPI, así que el modelo de islas está pensado para varios nodos, donde un
+pool compartido no es posible. La migración sí mejora la búsqueda. En Rastrigin ($d=10$, 4 islas,
+100 generaciones, 8 semillas), las islas aisladas llegan a $-5.99\pm1.46$, y migrar 5 individuos en
+cada generación llega a $-1.88\pm0.35$ (Fig.~\ref{fig:mpi}, derecha). La comunicación pasa entonces
+a ser el 3.6\,\% del tiempo, lo que ilustra el compromiso clásico entre intercambio y coste de
+comunicación.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{fig5_mpi.png}
+\caption{Modelo de islas MPI: tiempo de pared frente al número de islas (izquierda) y mejor valor de
+Rastrigin frente a la política de migración (derecha).}
+\label{fig:mpi}
+\end{figure*}
+
+\subsection{Experimento 1: réplica del benchmark original}
+
+Se replicó la Tabla~1 del artículo original \cite{caparrini2026mloptimizer}: XGBoost sobre WDBC
+\cite{wolberg1995wdbc}, con 569 filas y 30 características, el mismo espacio de búsqueda, CV
+estratificada de 5 folds, balanced accuracy y un GA de 20 individuos durante 11 generaciones. Se
+ejecutaron 10 semillas (42--51). La librería original (commit \texttt{3e460da}) y el fork se ejecutan
+en procesos separados. Las búsquedas en rejilla, aleatoria y TPE se mantienen como referencia. Con la
+semilla 42, el GA original hace exactamente 196 evaluaciones, como en el artículo, y todas las
+accuracy caen en el rango publicado (Tabla~\ref{tab:exp1}).
+
+\begin{table}[t]
+\caption{Experimento 1 (WDBC, XGBoost, 10 semillas, media $\pm$ d.e.). Última columna: valores de la
+Tabla 1 del artículo original.}
+\label{tab:exp1}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Método & Bal. acc. CV & Tiempo (s) & Evals & Artículo \\
+\midrule
+GA original & 0.9687 $\pm$ 0.0054 & 21.70 $\pm$ 4.78 & 179.5 & 0.9690 / 25.89 / 196 \\
+\textbf{GA fork} & \textbf{0.9700 $\pm$ 0.0042} & \textbf{20.45 $\pm$ 4.62} & \textbf{154.4} & -- \\
+Rejilla & 0.9715 $\pm$ 0.0046 & 18.64 $\pm$ 0.99 & 216 & 0.9666 / 24.69 / 216 \\
+Aleatoria & 0.9671 $\pm$ 0.0044 & 14.40 $\pm$ 0.40 & 200 & 0.9639 / 18.29 / 200 \\
+Bayes (TPE) & 0.9704 $\pm$ 0.0048 & 25.70 $\pm$ 3.43 & 200 & 0.9704 / 32.39 / 200 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Pareado por semilla, el fork entrena un 14.0\,\% menos de modelos (9 de 10 semillas, Wilcoxon
+$p=0.006$). No repite ninguna evaluación, mientras que el original repite 59.9 por búsqueda de
+media, y explora un 29\,\% más de configuraciones distintas. La balanced accuracy no cambia de forma
+significativa ($+0.0013$, $p=0.59$). El tiempo de pared solo mejora 1.06\x{} (IC del 95\,\%:
+0.94--1.19). Con 569 filas, un entrenamiento de XGBoost dura decenas de milisegundos, así que dominan
+los costes fijos: arranque del pool, serialización y barrera de generación (Fig.~\ref{fig:exp1}). En
+un test reservado (partición 80/20, 5 semillas) tampoco hay diferencias significativas entre
+versiones. Una prueba de Friedman sobre los cinco métodos es significativa ($\chi^2=20.47$,
+$p=0.0004$), pero la diferencia entre métodos (0.0044) es menor que la dispersión entre semillas de
+un mismo método. Por tanto, el orden de la Tabla~1 del artículo no es estable entre semillas.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{A_tiempo_calidad.png}
+\caption{Experimento 1: tiempo y balanced accuracy por método en 10 semillas.}
+\label{fig:exp1}
+\end{figure*}
+
+\subsection{Experimento 2: datos reales con entrenamiento costoso}
+
+Para comprobar si el speedup crece con el coste de cada evaluación, se repitió la comparación sobre
+Covertype \cite{blackard1998covertype}: 581\,012 filas, 54 características y 7 clases con un
+desbalance de 104:1. La búsqueda usó submuestras estratificadas de 10\,000 y 50\,000 filas, y un test
+fijo de 10\,000 filas que nunca se vio durante la búsqueda. El GA y la CV siguen el protocolo del
+Experimento 1 con 3 semillas (42--44). Cada búsqueda se ejecuta en su propio proceso con un límite de
+3600\,s, y las 27 búsquedas sumaron 7.8\,h de cómputo. La Tabla~\ref{tab:exp2} recoge la comparación
+pareada con la librería original.
+
+\begin{table*}[t]
+\caption{Experimento 2 (Covertype, 3 semillas). Speedup = media geométrica pareada de
+$t_\text{orig}/t_\text{fork}$, con IC del 95\,\% y prueba $t$ pareada; $\Delta$ = fork menos
+original.}
+\label{tab:exp2}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}l l X c c c c c c@{}}
+\toprule
+Bloque & Variante & Tiempo (s) & s/eval & Speedup & IC 95\,\% & $p$ (tiempo) & $\Delta$ evals & $\Delta$ bal. acc. test ($p$) \\
+\midrule
+RF 10k & RF original & 339 $\pm$ 111 & 2.04 & -- & -- & -- & -- & -- \\
+ & RF fork & 307 $\pm$ 95 & 2.20 & 1.11\x & 0.38--3.24 & 0.72 & $-15.3$\,\% & $+0.020$ (0.15) \\
+ & \textbf{HistRF fork} & \textbf{170 $\pm$ 26} & 1.23 & \textbf{1.94\x} & 1.23--3.07 & \textbf{0.025} & $-16.4$\,\% & $+0.019$ (0.13) \\
+\midrule
+XGB 10k & XGB original & 1130 $\pm$ 239 & 6.36 & -- & -- & -- & -- & -- \\
+ & \textbf{XGB fork} & \textbf{768 $\pm$ 192} & 4.98 & \textbf{1.48\x} & 1.11--1.99 & \textbf{0.028} & $-12.7$\,\% & $+0.000$ (0.91) \\
+\midrule
+RF 50k & RF original & 1968 $\pm$ 1014 & 11.81 & -- & -- & -- & -- & -- \\
+ & RF fork & 2105 $\pm$ 559 & 14.83 & 0.89\x & 0.33--2.39 & 0.65 & $-13.9$\,\% & $+0.019$ (0.29) \\
+ & \textbf{HistRF fork} & \textbf{991 $\pm$ 246} & 6.96 & \textbf{1.87\x} & 0.70--4.98 & 0.11 & $-13.5$\,\% & $+0.012$ (0.34) \\
+ & RF fork + multi-fidelidad & 1556 $\pm$ 455 & 11.52 & 1.20\x & 0.60--2.41 & 0.38 & $-18.0$\,\% & $+0.018$ (0.34) \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{exp2_tiempos.png}
+\caption{Experimento 2: tiempo de búsqueda por bloque y variante (3 semillas).}
+\label{fig:exp2time}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{exp2_calidad_vs_coste.png}
+\caption{Experimento 2: balanced accuracy en el test fijo frente al tiempo de búsqueda.}
+\label{fig:exp2quality}
+\end{figure*}
+
+\paragraph{Calidad} En las seis configuraciones, el fork iguala o mejora la balanced accuracy en
+test (de $+0.000$ a $+0.020$). Con 3 semillas ninguna de estas diferencias es significativa, pero el
+signo es siempre el mismo y la dispersión se reduce: en RF 50k pasa de $\pm0.0206$ a $\pm0.0044$. El
+original tuvo una semilla mala (0.745 en test) y el fork, ninguna. La caché de fitness evita entre el
+13 y el 18\,\% de las evaluaciones. El original repite entre el 29 y el 43\,\% de sus
+configuraciones, y el fork no repite ninguna.
+
+\paragraph{Tiempo} El bosque nativo es el cambio que más acelera: 1.94\x{} con 10k filas ($p=0.025$)
+y 1.87\x{} con 50k, con una accuracy en test a entre 0.001 y 0.007 de la del bosque de scikit-learn.
+XGBoost es 1.48\x{} más rápido ($p=0.028$) sin cambiar el modelo. La razón es que ya no hay
+sobresuscripción: con 10k filas, un entrenamiento de XGBoost tarda 3.23\,s con 1 hilo y 38.84\,s con
+12.
+
+\paragraph{Por qué RF 50k no es más rápido} El fork evalúa menos configuraciones, pero cada una
+cuesta más (14.83 frente a 11.81\,s). Con el elitismo corregido, el GA converge hacia bosques más
+grandes y mejores, por ejemplo de 143 a 247 árboles frente a 87 en el mejor individuo. El tiempo de
+búsqueda mide, por tanto, a la vez la implementación y la trayectoria de la búsqueda. La
+multi-fidelidad recupera un 26\,\% de ese tiempo (1556 frente a 2105\,s) con la misma calidad.
+
+\paragraph{Speedup frente al coste por evaluación} Cuando la familia de modelos es la misma, el
+speedup crece con el coste por evaluación (Fig.~\ref{fig:exp2cost}): 1.06\x{} con 0.12\,s por
+evaluación (Experimento 1) y 1.48\x{} con 6.36\,s (XGB 10k). Esto confirma la hipótesis que dejó
+abierta el Experimento 1. El punto RF 50k rompe la tendencia porque allí el coste por evaluación lo
+elige la búsqueda.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{exp2_speedup_vs_coste.png}
+\caption{Speedup del fork frente al coste por evaluación de la librería original, en los
+Experimentos 1 y 2.}
+\label{fig:exp2cost}
+\end{figure}
+
+\subsection{Limitaciones y amenazas a la validez}
+
+\begin{itemize}
+\item \textbf{Una sola máquina.} Todas las mediciones vienen de un portátil con CPU híbrida, donde el
+  turbo y la temperatura cambian el tiempo de una misma configuración entre un 10 y un 30\,\%. Se
+  reportan medias con desviación estándar, y solo se comparan configuraciones medidas en la misma
+  tanda.
+\item \textbf{Pocas semillas.} El Experimento 2 usa solo 3 semillas por variante por su coste, así
+  que solo dos speedups son significativos.
+\item \textbf{Coste dependiente de la trayectoria.} El tiempo de una búsqueda completa depende de los
+  hiperparámetros que visita. Los benchmarks con carga fija aíslan la implementación, y las
+  búsquedas completas miden el efecto de punta a punta.
+\item \textbf{Escenarios sin probar.} No se probaron MPI entre varios nodos ni los wheels
+  multiplataforma. CUDA no se implementó (no había GPU).
+\item \textbf{NSGA-II simplificado.} Su segundo objetivo es un coste calculado sobre el genoma, no el
+  tiempo de entrenamiento medido.
+\end{itemize}
+
+%======================================================================
+\section{Impacto}
+
+El fork convierte mloptimizer en un banco de pruebas para la optimización paralela de
+hiperparámetros, en el que cada nivel se puede activar por separado y medir con las mismas
+métricas. Para los usuarios, el impacto principal son búsquedas más cortas sin pérdida de calidad:
+\begin{itemize}
+\item las búsquedas con modelos costosos sobre datos reales son 1.5--1.9\x{} más rápidas, y hasta
+  6.7\x{} más rápidas con el bosque nativo en cargas fijas;
+\item los modelos multihilo ya no se degradan al ejecutarse dentro de un pool de procesos;
+\item el GA corregido gasta su presupuesto en configuraciones distintas.
+\end{itemize}
+Para la investigación, el determinismo entre hilos y procesos hace que los experimentos se puedan
+repetir bit a bit. Además, la interfaz ask/tell permite que otros métodos basados en poblaciones
+reutilicen el mismo motor de evaluación, la caché, la multi-fidelidad y el sustituto. Para la
+docencia, el banco de pruebas muestra sobre una aplicación real los fenómenos clásicos de la
+computación paralela:
+\begin{itemize}
+\item el techo de Amdahl;
+\item el desequilibrio de carga en una barrera;
+\item la sobresuscripción;
+\item los kernels limitados por memoria en una CPU híbrida;
+\item la comunicación frente al cómputo en un modelo de islas.
+\end{itemize}
+Se conserva la API pública original, así que los usuarios actuales pueden adoptar el fork sin
+cambios. Las mejoras del GA (caché de fitness y elitismo) se han propuesto al proyecto original.
+
+%======================================================================
+\section{Conclusiones}
+
+Se presentó un fork paralelo de mloptimizer que acelera la optimización genética de hiperparámetros
+en los niveles de algoritmo, tarea, hilo y nodo, con resultados reproducibles sea cual sea el número
+de trabajadores. Las mayores ganancias vienen de abaratar cada evaluación o de evitarla. El bosque
+nativo por histogramas dio 6.7\x{} con una carga fija y 1.9\x{} en Covertype, fijar los hilos del
+modelo dio 1.48\x{} con XGBoost, y la caché, la multi-fidelidad y el sustituto evitan entre el 7 y el
+26\,\% del trabajo. Las tareas de grano más fino suben el speedup del pool de evaluación de 2.16\x{} a
+3.07\x{} con 12 procesos. Los motores nativos de GA y DE, a pesar de pasos entre 56 y 177\x{} más
+rápidos, no acortan búsquedas cuya fitness es entrenar un modelo. En un único portátil híbrido, el
+speedup alcanzable lo limitan la fracción serial de Amdahl, el ancho de banda de memoria y el
+desequilibrio de carga, no la comunicación. Como trabajo futuro quedan medir el modelo de islas en un
+clúster de varios nodos, un backend GPU para el bosque y usar el tiempo de entrenamiento medido como
+segundo objetivo de NSGA-II.
+
+\section*{Contribución de los autores (CRediT)}
+\textbf{Diego Roman:} Conceptualización, Metodología, Software, Validación, Análisis formal,
+Investigación, Curación de datos, Redacción -- borrador original, Redacción -- revisión y edición,
+Visualización.
+
+\section*{Declaración de conflicto de intereses}
+El autor declara no tener intereses financieros en conflicto ni relaciones personales conocidas que
+pudieran haber influido en el trabajo presentado en este artículo.
+
+\section*{Agradecimientos}
+Este trabajo se desarrolló para el curso de Programación Paralela de la Universidad Nacional de
+Ingeniería. El autor agradece a A.~Caparrini y J.~Arroyo por publicar mloptimizer con licencia MIT.
+
+\section*{Disponibilidad de datos}
+Todos los datos son públicos (WDBC y Covertype, del repositorio UCI). Los scripts, los resultados
+en bruto (\texttt{runs.jsonl}, archivos CSV) y los notebooks que regeneran cada tabla y figura están
+en las carpetas \texttt{benchmarks/}, \texttt{experimento-1/} y \texttt{experimento-2/} del
+repositorio.
+
+\bibliographystyle{elsarticle-num}
+\bibliography{../refs}
+
+\end{document}

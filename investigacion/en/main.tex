@@ -1,0 +1,609 @@
+\documentclass[5p,times]{elsarticle}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit}
+\usepackage[hidelinks]{hyperref}
+\usepackage{url}
+\usepackage{microtype}
+\setlength{\emergencystretch}{3em}
+\renewcommand{\UrlFont}{\ttfamily\small}
+
+\graphicspath{{../figures/}}
+\journal{SoftwareX}
+
+\lstset{language=Python,basicstyle=\ttfamily\scriptsize,keywordstyle=\color{blue!60!black},
+  commentstyle=\color{gray},stringstyle=\color{teal!70!black},frame=single,columns=fullflexible,
+  breaklines=true,showstringspaces=false}
+
+\newcommand{\x}{$\times$}
+
+\begin{document}
+\sloppy
+
+\begin{frontmatter}
+
+\title{Parallel mloptimizer: multi-level parallelism, native kernels and reproducible speedups for genetic hyperparameter optimization}
+
+\author{Diego Roman}
+\affiliation{organization={Universidad Nacional de Ingenier\'ia},
+  city={Lima}, country={Peru}}
+
+\begin{abstract}
+Genetic hyperparameter optimization spends almost all of its time training models, yet the
+open-source library mloptimizer parallelizes it only at the level of whole individuals, which
+reaches a speedup of 2.22\x{} on 12 cores with an Amdahl serial fraction of 0.45. This paper
+presents a fork of mloptimizer that attacks the problem at every level. It fixes defects of the
+genetic algorithm and adds a fitness cache. Evaluation is split into (individual, fold) tasks with
+controlled thread over-subscription. An ask/tell interface exposes alternative search algorithms,
+asynchronous evaluation and multi-fidelity. An optional C++17/OpenMP extension provides the variation
+operators, metrics, a surrogate model and a histogram-based random forest with fused
+cross-validation. Finally, an island model runs over MPI. All parallel paths are deterministic: a
+counter-based random number generator makes results independent of the number of processes and
+threads. On fixed workloads, the full search on a random forest drops from 94.6\,s to 14.0\,s
+(6.7\x) with no loss of held-out accuracy. On a real 581\,012-row dataset (Covertype), the full
+protocol of the original paper is 1.94\x{} faster with the native forest ($p=0.025$) and 1.48\x{}
+faster with XGBoost ($p=0.028$), and model quality is equal or better in all six configurations.
+\end{abstract}
+
+\begin{keyword}
+Hyperparameter optimization \sep Genetic algorithms \sep Parallel computing \sep OpenMP \sep MPI \sep Reproducibility
+\end{keyword}
+
+\end{frontmatter}
+
+\begin{table*}[!t]
+{\centering\textbf{Code metadata}\par\smallskip}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}l X X@{}}
+\toprule
+Nr. & Code metadata description & Metadata \\
+\midrule
+C1 & Current code version & v0.9.4 + fork (commit \texttt{37dc924}) \\
+C2 & Permanent link to repository used for this code version & \url{https://github.com/DiegoRomanP/mloptimizer} \\
+C3 & Permanent link to Reproducible Capsule & \texttt{benchmarks/}, \texttt{experimento-1/}, \texttt{experimento-2/} in the repository \\
+C4 & Legal Code License & MIT License \\
+C5 & Code versioning system used & git \\
+C6 & Software code languages, tools, and services used & Python; C++17; OpenMP; pybind11; MPI (mpi4py); DEAP; scikit-learn; XGBoost \\
+C7 & Compilation requirements, operating environments \& dependencies & Python 3.9--3.13; CMake and a C++17 compiler through scikit-build-core (OpenMP optional); Linux, macOS, Windows \\
+C8 & Link to developer documentation/manual & \texttt{README.md}, \texttt{benchmarks/REPORT.md} and \texttt{docs/} in the repository \\
+C9 & Support email for questions & \url{https://github.com/DiegoRomanP/mloptimizer/issues} \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+%======================================================================
+\section{Motivation and significance}
+
+Hyperparameters determine how a learning algorithm fits its parameters and strongly affect
+generalization \cite{bergstra2012random}. Population-based methods such as genetic algorithms (GAs)
+are an established alternative to grid, random and Bayesian search because they handle mixed,
+high-dimensional spaces and parallelize naturally: the individuals of a generation are independent
+\cite{alba2002parallel}. The library mloptimizer \cite{caparrini2026mloptimizer} implements GA-based
+hyperparameter optimization on top of DEAP \cite{fortin2012deap} with a scikit-learn
+\cite{pedregosa2011sklearn} interface, and supports parallel evaluation of individuals.
+
+Every fitness evaluation of a GA trains and cross-validates one model. With a random forest on a
+10\,000-row dataset, the variation step of the GA costs milliseconds per generation, while training
+costs seconds per individual. Speeding up a search is therefore a question of how training work is
+distributed and how much of it is avoided. Our baseline measurements of the original library show
+three limitations. First, parallelism is per individual, with a barrier at the end of each
+generation. With 12 processes it reaches a speedup of 2.22\x{}, and an Amdahl fit
+\cite{amdahl1967} gives a serial fraction of $f\approx0.45$, because the slowest model of each
+generation leaves cores idle. Second, the GA has defects that waste its budget. Children identical
+to an already evaluated individual are retrained (29--43\,\% of the evaluations in our experiments),
+elitism does not keep the best individual, and the population history is rebuilt in $O(G^2)$. Third,
+models that are multi-threaded themselves, such as XGBoost \cite{chen2016xgboost}, are run with all
+threads inside every worker process. The resulting over-subscription makes a single XGBoost fit up
+to 12 times slower.
+
+This work, carried out for a course on parallel programming, presents a fork of mloptimizer that
+addresses these limitations at four levels: algorithm, task, thread and node. Each level is
+measured separately with standard parallel performance metrics, and the full search is validated
+against the original library on the protocol of the original paper. The contributions are:
+\begin{itemize}
+\item a corrected GA with a fitness cache, and an evaluation engine that schedules (individual, fold)
+  tasks without thread over-subscription;
+\item an ask/tell interface with six additional search algorithms, asynchronous evaluation,
+  multi-fidelity and surrogate screening;
+\item an optional C++17/OpenMP extension with deterministic kernels, including a histogram-based
+  random forest and a fused native cross-validation;
+\item an island model over MPI \cite{mpi41,dalcin2021mpi4py} with asynchronous ring migration;
+\item a reproducible benchmark suite and two experiments on real data with paired statistical tests.
+\end{itemize}
+
+%======================================================================
+\section{Software description}
+
+\subsection{Software architecture}
+
+The fork keeps the layered architecture of mloptimizer (interfaces, application, domain and
+infrastructure) and its public entry point, \texttt{GeneticSearch}. Existing user code runs unchanged,
+and the default \texttt{algorithm="ga"} still uses DEAP, so the original results are reproduced
+exactly. Fig.~\ref{fig:arch} shows where each parallel level lives. The domain layer contains the
+search algorithms behind an ask/tell interface, the evaluation functions and the native model. The
+infrastructure layer contains the \texttt{EvaluationEngine}, which owns the process pool, and the
+MPI island model. The optional compiled module \texttt{mloptimizer.\_native} is built with
+scikit-build-core and pybind11 \cite{pybind11}. When the extension is not built, or when
+\texttt{MLOPT\_NATIVE=0} is set, a pure-Python fallback reproduces the kernels that have an
+equivalent.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[font=\scriptsize, box/.style={draw, rounded corners=2pt, align=center,
+  minimum height=6mm, text width=#1}, box/.default=36mm, >=Stealth]
+\node[box=78mm, fill=blue!8] (api) {\textbf{Interfaces}: \texttt{GeneticSearch} (\texttt{n\_jobs}, \texttt{algorithm}, \texttt{fidelity}, \texttt{surrogate})};
+\node[box=78mm, fill=blue!4, below=3mm of api] (app) {\textbf{Application}: \texttt{OptimizerService}, reporting, MLflow tracking};
+\node[box, fill=green!8, below left=3mm and -38mm of app] (alg) {\textbf{Algorithms (ask/tell)}\\ga, de, cma\_es, pso, steady\_state, mu\_plus\_lambda, nsga2, native\_ga, native\_de};
+\node[box, fill=green!8, below right=3mm and -38mm of app] (ev) {\textbf{Evaluation}\\fitness cache, CV, multi-fidelity, kNN surrogate};
+\node[box, fill=orange!10, below=3mm of alg] (eng) {\textbf{EvaluationEngine}\\loky pool, (individual, fold) tasks, 1 thread per model};
+\node[box, fill=orange!10, below=3mm of ev] (mpi) {\textbf{Island model}\\one island per MPI rank, async ring migration};
+\node[box=78mm, fill=red!8, below=3mm of eng.south east, anchor=north] (nat) {\textbf{\texttt{mloptimizer.\_native}} (C++17 + OpenMP, counter-based RNG): \texttt{ga\_next}, \texttt{de\_next}, metrics, \texttt{knn\_predict}, \texttt{forest\_fit}, \texttt{forest\_cv}};
+\draw[->] (api) -- (app);
+\draw[->] (app.south) -- (alg.north);
+\draw[->] (app.south) -- (ev.north);
+\draw[->] (alg) -- (eng);
+\draw[->] (ev) -- (eng);
+\draw[->] (alg.east) -- (ev.west);
+\draw[->] (eng) -- (eng|-nat.north);
+\draw[->] (mpi) -- (mpi|-nat.north);
+\end{tikzpicture}
+\caption{Architecture of the fork and the level at which each component works: algorithm (green),
+task and node (orange) and thread (red).}
+\label{fig:arch}
+\end{figure}
+
+\subsection{Algorithm level: GA corrections and fitness cache}
+
+Three defects of the original GA were fixed. The global random generator was reseeded inside the
+loop, elitism could lose the best individual, and \texttt{population\_2\_df} rebuilt the whole
+history every generation, which is $O(G^2)$. A fitness cache keyed by the decoded genome avoids
+retraining configurations that were already evaluated. On a 20-gene genome over 200 generations,
+the GA engine drops from 51.3 to 2.1\,ms per generation (24\x), and on the same budget the number
+of trained models drops from 90 to 69. Early stopping and seeding were also made deterministic.
+
+\subsection{Task level: the evaluation engine}
+
+The \texttt{EvaluationEngine} replaces the per-individual \texttt{joblib} map with a persistent
+\texttt{loky} pool and two granularities. With \texttt{parallel\_granularity="fold"}, every
+(individual, fold) pair is a task. A generation of $N$ individuals and $k$ folds therefore exposes
+$kN$ smaller tasks instead of $N$ large ones, which balances load across cores when training costs
+differ between individuals. The engine fixes each model to one thread (\texttt{n\_jobs=1},
+\texttt{nthread=1}) when the pool already uses all cores, which removes over-subscription. Because
+fold assignment and the random state do not depend on scheduling, the same seed yields the same
+\texttt{best\_params\_} with \texttt{n\_jobs=1} and \texttt{n\_jobs>1}.
+
+\subsection{Search algorithms, asynchrony and multi-fidelity}
+
+The search loop was separated from DEAP through an ask/tell interface
+(\texttt{SearchAlgorithm.ask(n)} and \texttt{tell(genomes, scores)}). It supports differential
+evolution (DE) \cite{storn1997de}, CMA-ES \cite{hansen2001cma}, particle swarm optimization (PSO)
+\cite{kennedy1995pso}, steady-state, $(\mu+\lambda)$, islands and NSGA-II \cite{deb2002nsga2}. With
+\texttt{async\_eval=True}, steady-state algorithms receive results as soon as each task finishes,
+which removes the generation barrier. Multi-fidelity (\texttt{fidelity=0.25}) screens all candidates
+on a 25\,\% subsample of the rows and fully trains only the best third, in the spirit of successive
+halving \cite{li2018hyperband}. A $k$-nearest-neighbour surrogate (\texttt{surrogate=True}) screens
+candidates with the scores already observed.
+
+\subsection{Thread level: native kernels}
+
+The native extension implements, with OpenMP \cite{dagum1998openmp}:
+\begin{itemize}
+\item \texttt{ga\_next} and \texttt{de\_next}: one complete variation step of the GA (tournament,
+  two-point crossover, Gaussian integer mutation) and of DE (\texttt{rand/1/bin}). They are exposed
+  as \texttt{algorithm="native\_ga"} and \texttt{"native\_de"}.
+\item Reductions for accuracy, balanced accuracy, confusion matrix and MAE/MSE, and the distance-weighted
+  kNN predictor used by the surrogate.
+\item \texttt{HistRandomForestClassifier}, a scikit-learn-compatible random forest. Features are
+  binned once into at most 255 quantile bins, and each tree is grown with per-node histograms, as
+  in LightGBM \cite{ke2017lightgbm}, instead of sorting at every node \cite{breiman2001rf}. Trees
+  are built in parallel.
+\item \texttt{forest\_cv}: a fused $k$-fold cross-validation of the forest. Binning is done once,
+  and the $k\cdot T$ trees of all folds share a single OpenMP region with dynamic scheduling. Out-of-fold
+  predictions are then aggregated in a second parallel loop without races.
+  \texttt{make\_crossval\_eval} uses it automatically when the splitter partitions the rows
+  (\texttt{KFold}, \texttt{StratifiedKFold}), and falls back to per-fold fits otherwise. Binning on
+  all rows leaks only quantiles, never labels, as in \texttt{lightgbm.cv}.
+\end{itemize}
+
+Determinism is the key design constraint. Every random draw comes from a counter-based generator
+\cite{salmon2011random123} that hashes (seed, generation, index) with SplitMix64
+\cite{steele2014splitmix}. Each individual, trial or tree therefore owns an independent stream, and
+the result does not depend on the number of threads or on the scheduling order. The Python fallback
+of \texttt{ga\_next} and \texttt{de\_next} reproduces the native output bit for bit.
+
+\subsection{Node level: island model over MPI}
+
+\texttt{mpi\_island\_search} runs one island (an independent ask/tell search with its own pool) per
+MPI rank \cite{alba2002parallel}. Every $m$ generations each island sends its best $k$ individuals
+to the next rank in a ring with non-blocking sends, and incorporates the migrants that have already
+arrived, so no island waits for another. A final reduction returns the global best.
+
+\subsection{Reproducibility and verification}
+
+The test suite contains 374 tests that pass with the extension, and 345 tests (plus 2 skipped) that
+pass without it (\texttt{MLOPT\_NATIVE=0}). Continuous integration runs both modes. The tests check:
+\begin{itemize}
+\item bit-identical output of the native kernels with 1, 2 and 12 threads;
+\item equality with the Python fallback;
+\item native metrics equal to scikit-learn up to $10^{-12}$;
+\item identical results in sequential and parallel searches.
+\end{itemize}
+Nine tests of the original suite (plotting with pandas/seaborn and Keras) already failed before this
+work because of the environment.
+
+%======================================================================
+\section{Illustrative example}
+
+Listing~\ref{lst:example} optimizes a random forest with the native model, parallel evaluation and
+native DE. Compared with the original library, the only new arguments are \texttt{n\_jobs},
+\texttt{algorithm} and the estimator class.
+
+\begin{lstlisting}[caption={Search with the native forest and native DE.},label={lst:example}]
+from sklearn.datasets import fetch_covtype
+from sklearn.model_selection import StratifiedKFold
+from mloptimizer.interfaces import GeneticSearch, HyperparameterSpaceBuilder
+from mloptimizer.domain.model import HistRandomForestClassifier
+from sklearn.ensemble import RandomForestClassifier
+
+X, y = fetch_covtype(return_X_y=True)
+space = HyperparameterSpaceBuilder.get_default_space(RandomForestClassifier)
+opt = GeneticSearch(
+    estimator_class=HistRandomForestClassifier,
+    hyperparam_space=space,
+    generations=11, population_size=20,
+    cv=StratifiedKFold(5, shuffle=True, random_state=42),
+    scoring="balanced_accuracy",
+    n_jobs=1,               # forest_cv uses the OpenMP threads
+    algorithm="native_de",  # or "ga", "cma_es", "pso", ...
+    seed=42)
+opt.fit(X[:10000], y[:10000])
+print(opt.best_params_, opt.n_trials_, opt.optimization_time_)
+\end{lstlisting}
+
+With \texttt{n\_jobs=1} the fused \texttt{forest\_cv} uses every core inside one OpenMP region.
+With scikit-learn or XGBoost estimators, \texttt{n\_jobs=-1} distributes (individual, fold) tasks
+over processes instead.
+
+%======================================================================
+\section{Experimental evaluation}
+
+\subsection{Setup and metrics}
+
+All measurements were taken on a single Intel Core i7-1355U laptop. Its hybrid CPU has 2
+performance cores with hyper-threading and 8 efficiency cores, for 12 hardware threads. The software
+was Linux 6.18, Python 3.12, scikit-learn 1.5.2 and XGBoost 3.4.1. Every configuration runs in its
+own process, pinned to the first $p$ physical cores. Most configurations use 3 seeds, and variants
+are interleaved by seed so that thermal drift affects all of them equally. For $p$ workers we report
+\begin{equation}
+S(p)=\frac{T(1)}{T(p)},\qquad E(p)=\frac{S(p)}{p},\qquad
+e(p)=\frac{1/S(p)-1/p}{1-1/p},
+\end{equation}
+where $e$ is the Karp--Flatt experimentally determined serial fraction \cite{karp1990flatt}, and we
+fit Amdahl's law $S=1/(f+(1-f)/p)$ \cite{amdahl1967}. Search speedups between the original and the
+improved library are the paired geometric mean of $t_\text{orig}/t_\text{impr}$. They are tested
+with Wilcoxon signed-rank tests when there are 10 seeds, and with a paired $t$-test on the
+log-ratio when there are 3, because with 3 seeds Wilcoxon cannot go below $p=0.25$ \cite{demsar2006}.
+
+\subsection{Performance at each level}
+
+Table~\ref{tab:levels} summarizes the measured effect of each level. Detailed tables are in
+\texttt{benchmarks/REPORT.md}.
+
+\begin{table*}[t]
+\caption{Effect of each level, measured on fixed workloads.}
+\label{tab:levels}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}l X X@{}}
+\toprule
+Level & Change & Measured result \\
+\midrule
+Algorithm & GA fixes, fitness cache, incremental history & GA engine 51.3 $\to$ 2.1\,ms/generation (24\x); 90 $\to$ 69 trained models \\
+Task & (individual, fold) tasks, no over-subscription & RF, 12 processes: $S=3.07$ vs 2.16 per individual; Amdahl $f$: 0.38 $\to$ 0.25 \\
+Algorithm & Asynchronous steady-state & 18.6 $\to$ 15.3\,s ($-17$\,\%) \\
+Algorithm & Multi-fidelity (25\,\% of rows) & synth10k: GA $-15$\,\%, DE $-7$\,\%, same test accuracy \\
+Algorithm & kNN surrogate & synth10k: GA $-12$\,\%, DE $-26$\,\%, same test accuracy \\
+Thread & \texttt{ga\_next} & 56--73\x{} faster than DEAP with 1 thread, up to 177\x{} with threads \\
+Thread & \texttt{de\_next} & $10^4$ trials: 3419 $\to$ 0.57\,ms (1 thread) and 0.084\,ms (12 threads) \\
+Thread & Native metrics & 15--100\x{} faster than scikit-learn ($10^7$ rows: 237 $\to$ 2.3\,ms) \\
+Thread & \texttt{HistRandomForestClassifier} & Training 3.3--11.7\x{} faster than scikit-learn RF; search 94.6 $\to$ 14.0\,s (6.7\x) \\
+Thread & \texttt{forest\_cv} & 5-fold CV 1.05--1.52\x{} faster than one native fit per fold; same accuracy ($\pm0.002$) \\
+Node & MPI islands & Communication $<0.001$\,\% of the time; no speedup on one machine \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\paragraph{Task-level scaling} Fig.~\ref{fig:scaling} compares the scaling of a random-forest
+search on WDBC. Per-individual parallelism saturates at $S\approx2.2$, because the generation barrier
+waits for the most expensive forest. Per-fold tasks give five times more, smaller tasks and reach
+$S=3.07$ with 12 processes, and the Amdahl serial fraction falls from 0.38 to 0.25. The Karp--Flatt
+metric stays almost constant ($\approx0.25$) as $p$ grows. A constant $e(p)$ points to a fixed serial
+part (parent process, barrier, final refit) rather than to communication overhead. With a decision
+tree (about 1\,ms per fit) parallelism makes the search slower ($S<1$), because dispatching a task
+costs more than computing it.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig1_scaling.png}
+\caption{Speedup of a random-forest search on WDBC for each level ("Antes" = original library,
+"Fase 1" = GA fixes, "Fase 2" = evaluation engine per fold or per individual).}
+\label{fig:scaling}
+\end{figure}
+
+\paragraph{Native kernels} One native thread already runs the GA variation step 56--73\x{}
+faster than DEAP (Fig.~\ref{fig:nativega}). DEAP handles Python lists, a \texttt{deepcopy} per
+individual and one \texttt{random()} call per gene, whereas the kernel works on contiguous
+\texttt{int32} arrays. With $N=100$ individuals, threads make the step slower because starting the
+parallel region costs more than the work. They pay off from $N\geq1000$. Thread scaling of the
+kernels flattens to 2.3--4.2\x{} with 12 threads (Fig.~\ref{fig:threads}), for two reasons. The
+efficiency cores enter after the second core, and threads 11--12 are hyper-threads. In addition,
+the metric kernels are memory-bound: they reach about 68\,GB/s with $10^7$ rows and 127\,GB/s when
+the data fits in cache. The native forest and the scikit-learn forest scale similarly (about 4.2\x{}
+and 4.1\x). The advantage of the native forest therefore comes from the histogram algorithm, not
+from better use of threads. The Python DE builds the list of the other $N-1$ indices for every trial,
+which makes it $O(N^2)$. \texttt{de\_next} draws $r_1,r_2,r_3$ by rejection in $O(1)$ and reaches
+6.1\x{} from 1 to 12 threads with $10^5$ trials. Both native GA engines accelerate the step, not the
+full search: a step costs microseconds and a fit costs seconds.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig2_native_ga.png}
+\caption{Time of one GA variation step: DEAP, plain Python and \texttt{ga\_next} with 1--12 threads.}
+\label{fig:nativega}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig3_threads.png}
+\caption{Thread scaling of the native kernels (metrics, kNN, forest) and of the scikit-learn forest.}
+\label{fig:threads}
+\end{figure}
+
+\paragraph{Quality versus time} On synth10k (random forest, 12 CPUs, 25\,\% held out), every
+configuration reaches between 0.951 and 0.956 held-out accuracy, and the error bars overlap
+(Fig.~\ref{fig:quality}). None of the accelerations degrades the search measurably. Time, however,
+changes a lot. The native forest gives the largest gain, 94.6 to 14.0\,s (6.7\x), because it makes
+every evaluation cheaper. The surrogate and multi-fidelity avoid full trainings, and gain more with
+DE (120 genomes) than with the cached GA (about 70 fits). \texttt{native\_ga} is not faster end to
+end, because its random stream explores other regions of the space, for example other
+\texttt{n\_estimators}.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig4_quality_time.png}
+\caption{Held-out accuracy versus wall time of each configuration on synth10k (mean $\pm$ s.d.).
+RF = scikit-learn forest, HRF = native forest; +mf = multi-fidelity, +sur = surrogate.}
+\label{fig:quality}
+\end{figure}
+
+\paragraph{Island model} With a fixed total budget and the 12 cores split among the islands, 2 and 4
+islands take longer than a single one (199, 271 and 306\,s; Fig.~\ref{fig:mpi}, left). Each island
+has its own pool, so idle cores cannot help an island that is running late. Communication costs
+about 0.5\,ms per rank, which is below 0.001\,\% of the time. The bottleneck is load imbalance, not
+MPI, so the island model is meant for several nodes, where a shared pool is not possible. Migration
+does improve the search. On Rastrigin ($d=10$, 4 islands, 100 generations, 8 seeds), isolated islands
+reach $-5.99\pm1.46$, and migrating 5 individuals every generation reaches $-1.88\pm0.35$
+(Fig.~\ref{fig:mpi}, right). Communication then becomes 3.6\,\% of the time, which illustrates the
+classic trade-off between exchange and communication cost.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{fig5_mpi.png}
+\caption{MPI island model: wall time versus number of islands (left) and best Rastrigin value versus
+migration policy (right).}
+\label{fig:mpi}
+\end{figure*}
+
+\subsection{Experiment 1: replication of the original benchmark}
+
+We replicated Table~1 of the original paper \cite{caparrini2026mloptimizer}: XGBoost on WDBC
+\cite{wolberg1995wdbc}, 569 rows and 30 features, with the same search space, stratified 5-fold CV,
+balanced accuracy and a GA of 20 individuals over 11 generations. We ran 10 seeds (42--51). The
+original library (commit \texttt{3e460da}) and the fork run in separate processes. Grid search,
+random search and TPE are kept as references. With seed 42, the original GA performs exactly 196
+evaluations, as in the paper, and all accuracies fall in the published range (Table~\ref{tab:exp1}).
+
+\begin{table}[t]
+\caption{Experiment 1 (WDBC, XGBoost, 10 seeds, mean $\pm$ s.d.). Last column: values of Table 1 of
+the original paper.}
+\label{tab:exp1}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Method & Bal. acc. CV & Time (s) & Evals & Paper \\
+\midrule
+GA original & 0.9687 $\pm$ 0.0054 & 21.70 $\pm$ 4.78 & 179.5 & 0.9690 / 25.89 / 196 \\
+\textbf{GA fork} & \textbf{0.9700 $\pm$ 0.0042} & \textbf{20.45 $\pm$ 4.62} & \textbf{154.4} & -- \\
+Grid & 0.9715 $\pm$ 0.0046 & 18.64 $\pm$ 0.99 & 216 & 0.9666 / 24.69 / 216 \\
+Random & 0.9671 $\pm$ 0.0044 & 14.40 $\pm$ 0.40 & 200 & 0.9639 / 18.29 / 200 \\
+Bayes (TPE) & 0.9704 $\pm$ 0.0048 & 25.70 $\pm$ 3.43 & 200 & 0.9704 / 32.39 / 200 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Paired by seed, the fork trains 14.0\,\% fewer models (9 of 10 seeds, Wilcoxon $p=0.006$). It
+repeats no evaluation, whereas the original repeats 59.9 per search on average, and it explores
+29\,\% more distinct configurations. The balanced accuracy does not change significantly
+($+0.0013$, $p=0.59$). Wall time improves only 1.06\x{} (95\,\% CI 0.94--1.19). On 569 rows an
+XGBoost fit lasts tens of milliseconds, so fixed costs dominate: pool start-up, serialization and the
+generation barrier (Fig.~\ref{fig:exp1}). In a held-out test (80/20 split, 5 seeds) no difference
+between versions is significant either. A Friedman test over the five methods is significant
+($\chi^2=20.47$, $p=0.0004$), but the spread between methods (0.0044) is smaller than the spread
+between seeds of one method. The ranking in Table~1 of the paper is therefore not stable across
+seeds.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{A_tiempo_calidad.png}
+\caption{Experiment 1: time and balanced accuracy per method over 10 seeds.}
+\label{fig:exp1}
+\end{figure*}
+
+\subsection{Experiment 2: real data with costly training}
+
+To test whether the speedup grows with the cost of each evaluation, we repeated the comparison on
+Covertype \cite{blackard1998covertype}: 581\,012 rows, 54 features and 7 classes with a 104:1
+imbalance. Stratified subsamples of 10\,000 and 50\,000 rows were used for the search, and a fixed
+test set of 10\,000 rows was never seen during the search. The GA and CV follow the protocol of
+Experiment 1 with 3 seeds (42--44), every search runs in its own process with a 3600\,s limit, and
+27 searches took 7.8\,h of compute. Table~\ref{tab:exp2} reports the paired comparison with the
+original library.
+
+\begin{table*}[t]
+\caption{Experiment 2 (Covertype, 3 seeds). Speedup = paired geometric mean of
+$t_\text{orig}/t_\text{fork}$, with 95\,\% CI and paired $t$-test; $\Delta$ = fork minus original.}
+\label{tab:exp2}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}l l X c c c c c c@{}}
+\toprule
+Block & Variant & Time (s) & s/eval & Speedup & 95\,\% CI & $p$ (time) & $\Delta$ evals & $\Delta$ bal. acc. test ($p$) \\
+\midrule
+RF 10k & Original RF & 339 $\pm$ 111 & 2.04 & -- & -- & -- & -- & -- \\
+ & Fork RF & 307 $\pm$ 95 & 2.20 & 1.11\x & 0.38--3.24 & 0.72 & $-15.3$\,\% & $+0.020$ (0.15) \\
+ & \textbf{Fork HistRF} & \textbf{170 $\pm$ 26} & 1.23 & \textbf{1.94\x} & 1.23--3.07 & \textbf{0.025} & $-16.4$\,\% & $+0.019$ (0.13) \\
+\midrule
+XGB 10k & Original XGB & 1130 $\pm$ 239 & 6.36 & -- & -- & -- & -- & -- \\
+ & \textbf{Fork XGB} & \textbf{768 $\pm$ 192} & 4.98 & \textbf{1.48\x} & 1.11--1.99 & \textbf{0.028} & $-12.7$\,\% & $+0.000$ (0.91) \\
+\midrule
+RF 50k & Original RF & 1968 $\pm$ 1014 & 11.81 & -- & -- & -- & -- & -- \\
+ & Fork RF & 2105 $\pm$ 559 & 14.83 & 0.89\x & 0.33--2.39 & 0.65 & $-13.9$\,\% & $+0.019$ (0.29) \\
+ & \textbf{Fork HistRF} & \textbf{991 $\pm$ 246} & 6.96 & \textbf{1.87\x} & 0.70--4.98 & 0.11 & $-13.5$\,\% & $+0.012$ (0.34) \\
+ & Fork RF + multi-fidelity & 1556 $\pm$ 455 & 11.52 & 1.20\x & 0.60--2.41 & 0.38 & $-18.0$\,\% & $+0.018$ (0.34) \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{exp2_tiempos.png}
+\caption{Experiment 2: search time per block and variant (3 seeds).}
+\label{fig:exp2time}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{exp2_calidad_vs_coste.png}
+\caption{Experiment 2: balanced accuracy on the fixed test set versus search time.}
+\label{fig:exp2quality}
+\end{figure*}
+
+\paragraph{Quality} In all six configurations the fork matches or improves the test balanced
+accuracy ($+0.000$ to $+0.020$). With 3 seeds none of these differences is significant, but the sign
+is always the same and the dispersion shrinks: on RF 50k it goes from $\pm0.0206$ to $\pm0.0044$. The
+original had one bad seed (0.745 on test), and the fork had none. The fitness cache avoids 13--18\,\%
+of the evaluations. The original repeats 29--43\,\% of its configurations, while the fork repeats
+none.
+
+\paragraph{Time} The native forest is the change that accelerates most: 1.94\x{} on 10k rows
+($p=0.025$) and 1.87\x{} on 50k, with a test accuracy within 0.001--0.007 of the scikit-learn forest.
+XGBoost is 1.48\x{} faster ($p=0.028$) without changing the model. The reason is the absence of
+over-subscription: on 10k rows one XGBoost fit takes 3.23\,s with 1 thread and 38.84\,s with 12.
+
+\paragraph{Why RF 50k is not faster} The fork evaluates fewer configurations, but each costs more
+(14.83 versus 11.81\,s). With corrected elitism the GA converges to larger and better forests, for
+example 143--247 trees against 87 in the best individual. Search time thus measures both the
+implementation and the trajectory of the search. Multi-fidelity recovers 26\,\% of that time (1556
+versus 2105\,s) with the same quality.
+
+\paragraph{Speedup versus evaluation cost} When the model family is fixed, the speedup grows with
+the cost per evaluation (Fig.~\ref{fig:exp2cost}): 1.06\x{} at 0.12\,s per evaluation (Experiment 1)
+and 1.48\x{} at 6.36\,s (XGB 10k). This confirms the hypothesis left open by Experiment 1. The RF 50k
+point breaks the trend because there the cost per evaluation is chosen by the search.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{exp2_speedup_vs_coste.png}
+\caption{Speedup of the fork against the cost per evaluation of the original library, in
+Experiments 1 and 2.}
+\label{fig:exp2cost}
+\end{figure}
+
+\subsection{Limitations and threats to validity}
+
+\begin{itemize}
+\item \textbf{One machine.} All measurements come from one laptop with a hybrid CPU, where turbo and
+  temperature change the time of the same configuration by 10--30\,\%. We report means with standard
+  deviations, and compare only configurations measured in the same batch.
+\item \textbf{Few seeds.} Experiment 2 uses only 3 seeds per variant because of its cost, so only
+  two speedups are significant.
+\item \textbf{Trajectory-dependent cost.} The time of a full search depends on the hyperparameters
+  it visits. Fixed-workload benchmarks isolate the implementation, and full searches measure the
+  end-to-end effect.
+\item \textbf{Untested settings.} MPI across several nodes and the multi-platform wheels were not
+  tested. CUDA was not implemented (there was no GPU).
+\item \textbf{Simplified NSGA-II.} Its second objective is a cost computed on the genome, not the
+  measured training time.
+\end{itemize}
+
+%======================================================================
+\section{Impact}
+
+The fork turns mloptimizer into a test bed for parallel hyperparameter optimization in which every
+level can be switched on independently and measured with the same metrics. For practitioners, the
+main impact is shorter searches with no loss of quality:
+\begin{itemize}
+\item searches with costly models on real data run 1.5--1.9\x{} faster, and up to 6.7\x{} faster
+  with the native forest on fixed workloads;
+\item multi-threaded models no longer degrade when they run inside a process pool;
+\item the corrected GA spends its budget on distinct configurations.
+\end{itemize}
+For researchers, determinism across threads and processes makes experiments repeatable bit for bit.
+In addition, the ask/tell interface lets other population-based methods reuse the same evaluation
+engine, cache, multi-fidelity and surrogate. For teaching, the benchmark suite shows on a real
+application the classic phenomena of parallel computing:
+\begin{itemize}
+\item the Amdahl ceiling;
+\item load imbalance at a barrier;
+\item over-subscription;
+\item memory-bound kernels on a hybrid CPU;
+\item communication versus computation in an island model.
+\end{itemize}
+The original public API is preserved, so existing users can adopt the fork without changes. The
+improvements to the GA (fitness cache and elitism) have been proposed upstream.
+
+%======================================================================
+\section{Conclusions}
+
+We presented a parallel fork of mloptimizer that accelerates genetic hyperparameter optimization at
+the algorithm, task, thread and node levels, with all results reproducible regardless of the number
+of workers. The largest gains come from making each evaluation cheaper or avoiding it. The native
+histogram forest gave 6.7\x{} on a fixed workload and 1.9\x{} on Covertype, fixing model threads gave
+1.48\x{} for XGBoost, and the cache, multi-fidelity and surrogate avoid 7--26\,\% of the work.
+Finer-grained tasks raise the speedup of the evaluation pool from 2.16\x{} to 3.07\x{} on 12
+processes. Native GA and DE engines, despite 56--177\x{} faster steps, do not shorten searches whose
+fitness is a model fit. On a single hybrid laptop, the Amdahl serial fraction, the memory bandwidth
+and load imbalance, not communication, bound the achievable speedup. Future work includes measuring
+the island model on a multi-node cluster, a GPU backend for the forest, and using the measured
+training time as the second objective of NSGA-II.
+
+\section*{CRediT authorship contribution statement}
+\textbf{Diego Roman:} Conceptualization, Methodology, Software, Validation, Formal analysis,
+Investigation, Data curation, Writing -- original draft, Writing -- review \& editing, Visualization.
+
+\section*{Declaration of competing interest}
+The author declares that they have no known competing financial interests or personal relationships that
+could have appeared to influence the work reported in this paper.
+
+\section*{Acknowledgements}
+This work was developed for the Parallel Programming course at Universidad Nacional de
+Ingenier\'ia. The author thanks A.~Caparrini and J.~Arroyo for releasing mloptimizer under the MIT
+license.
+
+\section*{Data availability}
+All data are public (WDBC and Covertype from the UCI repository). Scripts, raw results
+(\texttt{runs.jsonl}, CSV files) and the notebooks that regenerate every table and figure are in the
+\texttt{benchmarks/}, \texttt{experimento-1/} and \texttt{experimento-2/} folders of the repository.
+
+\bibliographystyle{elsarticle-num}
+\bibliography{../refs}
+
+\end{document}
