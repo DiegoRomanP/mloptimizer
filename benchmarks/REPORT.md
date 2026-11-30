@@ -22,6 +22,8 @@ regeneran con `python benchmarks/report.py` (salida en `results/report/`, tablas
 | Fase 4b: métricas nativas | accuracy/MSE con reducciones OpenMP | 15–100× frente a sklearn (10⁷ filas: 237 → 2.3 ms). |
 | Fase 4c: surrogate kNN | Cribar con un kNN sobre lo ya evaluado | synth10k: GA −12 %, DE **−26 %**, misma accuracy en test. |
 | Fase 4d: bosque por histogramas | `HistRandomForestClassifier` en C++/OpenMP | Entrenamiento **3.3–11.7×** más rápido que el RF de sklearn con los mismos hilos e igual accuracy. GeneticSearch en synth10k: 94.6 → 14.0 s (**6.7×**). |
+| Fase 4a: DE nativo | `de_next` en C++/OpenMP (`algorithm="native_de"`), RNG por trial | 10⁴ trials: 3419 → 0.57 ms con 1 hilo y 0.084 ms con 12. 10⁵ trials: 11.1 → 1.8 ms de 1 a 12 hilos (**6.1×**). Trials idénticos con cualquier número de hilos. |
+| Fase 4b: CV nativa del bosque | `forest_cv`: los k·T árboles en una sola región OpenMP, binning una vez | CV de 5 folds frente a un fit nativo por fold: **1.05–1.52×**, con más ganancia cuantos más hilos. Accuracy igual (±0.002). |
 | Fase 6: islas MPI | Una isla por rank, migración asíncrona en anillo | Comunicación < 0.001 % del tiempo con RF. En una sola máquina **no** acelera (ver abajo). La migración mejora la calidad frente a islas aisladas. |
 | Fase 4e: CUDA | — | No se hizo: la máquina no tiene GPU ni nvcc. |
 
@@ -97,6 +99,42 @@ mientras domine el entrenamiento.
 Aquí la fitness es tan barata que la comunicación sí se nota: es el 3.6 % del tiempo al migrar en
 cada generación con 5 migrantes, y el 0.4 % cada 20. Es el compromiso clásico entre más
 intercambio (mejor convergencia) y más coste de comunicar.
+
+## DE nativo y CV nativa del bosque
+
+`python benchmarks/bench_native.py --parts de cv --threads 1 2 4 6 8 12`
+(CSV en `results/phase4/native_de.csv` y `native_cv.csv`).
+
+**DE (`de_next`), ms por generación de N trials, d = 20:**
+
+| N | Python (`"de"`) | nativo 1 hilo | nativo 12 hilos |
+|---|---|---|---|
+| 10² | 1.69 | 0.007 | 0.027 |
+| 10³ | 46.3 | 0.038 | 0.018 |
+| 10⁴ | 3419 | 0.571 | 0.084 |
+| 10⁵ | — | 11.13 | 1.81 |
+
+El DE en Python crece como O(N²): por cada trial arma la lista de los otros N−1 índices. El
+nativo elige r1, r2, r3 por rechazo, en O(1). Con 10² trials, los hilos no compensan su coste de
+arranque. Igual que `native_ga`, **no acelera la búsqueda completa**: generar trials cuesta
+microsegundos y entrenar un modelo, segundos.
+
+**CV de 5 folds de `HistRandomForestClassifier` (50 árboles), segundos:**
+
+| n | hilos | un fit por fold | `forest_cv` | ganancia |
+|---|---|---|---|---|
+| 10 000 | 1 | 0.954 | 0.862 | 1.11× |
+| 10 000 | 12 | 0.300 | 0.197 | 1.52× |
+| 50 000 | 1 | 4.025 | 3.827 | 1.05× |
+| 50 000 | 12 | 1.371 | 1.106 | 1.24× |
+
+La ganancia viene de dos fuentes: el binning por cuantiles se hace una sola vez en lugar de k, y
+los k·T árboles se reparten en una sola región OpenMP. Lo segundo pesa más con más hilos, porque
+5 regiones de 50 árboles dejan hilos ociosos al final de cada fold. Con 1 hilo solo queda el
+ahorro del binning. El escalado de 1 a 12 hilos sube de 3.2× a 4.4× con n = 10 000. La accuracy
+media de CV coincide (0.950 frente a 0.953 y 0.971 frente a 0.970): el binning global solo
+cambia los cuantiles, no usa las etiquetas. Con 2000 filas, una prueba previa dio 2.3×, porque
+allí el coste fijo por fold pesa más.
 
 ## Reproducibilidad y verificación
 

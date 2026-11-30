@@ -7,6 +7,11 @@ Partes (cada medida corre en su propio subproceso, fijado a los p primeros núcl
           Comprueba que la población nativa es idéntica con cualquier p.
 - metrics: accuracy y MSE, nativo (1 y p hilos) frente a sklearn.
 - knn:    predicción kNN del surrogate, nativo frente a numpy.
+- de:     generación de trials de Differential Evolution (rand/1/bin) sobre N x d: de_next con p
+          hilos frente a DifferentialEvolution.ask en Python. Comprueba trials idénticos con cualquier p.
+- cv:     validación cruzada estratificada de 5 folds de HistRandomForestClassifier (50 árboles):
+          forest_cv (todos los folds en una región OpenMP, make_crossval_eval) frente a un fit
+          nativo por fold (cross_val_score), ambos con p hilos.
 - forest: entrenamiento de HistRandomForestClassifier con p hilos frente a
           sklearn.RandomForestClassifier(n_jobs=p), con accuracy en un 25% reservado.
 
@@ -111,6 +116,34 @@ def run_single(cfg):
         X, y, Q = rng.random((cfg["n"], 10)), rng.random(cfg["n"]), rng.random((1000, 10))
         fn = (lambda: core.knn_predict(X, y, Q, 5, t)) if impl == "native" else (lambda: py.knn_predict(X, y, Q, 5))
         out["ms"] = 1000 * _best_time(fn)
+    elif part == "de":
+        n, d = cfg["n"], cfg["d"]
+        pop = np.random.default_rng(0).random((n, d))
+        if impl == "native":
+            fn = lambda: core.de_next(pop, 0.7, 0.9, n, seed=1, gen=1, n_threads=t)  # noqa: E731
+            out["identical_to_1_thread"] = bool(np.array_equal(fn(), core.de_next(pop, 0.7, 0.9, n, 1, 1, 1)))
+        else:
+            from mloptimizer.domain.optimization.algorithms import DifferentialEvolution
+            alg = DifferentialEvolution().setup([(0, 1000)] * d, seed=0, population_size=n)
+            alg.pop, alg.fit = pop, np.zeros(n)
+            fn = lambda: alg.ask(n)  # noqa: E731
+        out["ms"] = 1000 * _best_time(fn)
+    elif part == "cv":
+        from sklearn.datasets import make_classification
+        from sklearn.metrics import accuracy_score
+        from sklearn.model_selection import StratifiedKFold, cross_val_score
+        from mloptimizer.domain.evaluation.eval_utils import make_crossval_eval
+        from mloptimizer.domain.model import HistRandomForestClassifier
+        X, y = make_classification(n_samples=cfg["n"], n_features=20, n_informative=10, random_state=0)
+        skf = StratifiedKFold(5, shuffle=True, random_state=0)
+        model = HistRandomForestClassifier(n_estimators=50, random_state=0, n_jobs=t)
+        if impl == "native":
+            ev = make_crossval_eval(skf)
+            fn = lambda: ev(model, X, y, {"accuracy": accuracy_score})["accuracy"]  # noqa: E731
+        else:
+            fn = lambda: float(np.mean(cross_val_score(model, X, y, cv=skf)))  # noqa: E731
+        out["accuracy"] = fn()
+        out["s"] = _best_time(fn, min_total=0, max_reps=3)
     elif part == "forest":
         from sklearn.datasets import make_classification
         from sklearn.ensemble import RandomForestClassifier
@@ -147,6 +180,16 @@ def configs(args):
         for n in args.knn_sizes:
             for impl, t in [("native", 1), ("native", tmax), ("numpy", 1)]:
                 yield {"part": "knn", "impl": impl, "n": n, "cpus": t}
+    if "de" in args.parts:
+        for n in args.ga_sizes:
+            for t in args.threads:
+                yield {"part": "de", "impl": "native", "n": n, "d": 20, "cpus": t}
+            if n <= 10000:
+                yield {"part": "de", "impl": "python", "n": n, "d": 20, "cpus": 1}
+    if "cv" in args.parts:
+        for n in args.cv_sizes:
+            for impl, t in itertools.product(["native", "per_fold"], args.threads):
+                yield {"part": "cv", "impl": impl, "n": n, "cpus": t}
     if "forest" in args.parts:
         for n in args.forest_sizes:
             for impl, t in itertools.product(["native", "sklearn"], args.threads):
@@ -156,11 +199,12 @@ def configs(args):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--single", help=argparse.SUPPRESS)
-    ap.add_argument("--parts", nargs="+", default=["ga", "metrics", "knn"], choices=["ga", "metrics", "knn", "forest"])
+    ap.add_argument("--parts", nargs="+", default=["ga", "metrics", "knn"], choices=["ga", "metrics", "knn", "forest", "de", "cv"])
     ap.add_argument("--threads", type=int, nargs="+", default=[1, 2, 4, 6, 8, 12])
     ap.add_argument("--ga-sizes", type=int, nargs="+", default=[100, 1000, 10000, 100000])
     ap.add_argument("--metric-sizes", type=int, nargs="+", default=[1000, 100000, 10000000])
     ap.add_argument("--knn-sizes", type=int, nargs="+", default=[1000, 10000])
+    ap.add_argument("--cv-sizes", type=int, nargs="+", default=[10000, 50000])
     ap.add_argument("--forest-sizes", type=int, nargs="+", default=[10000, 100000])
     ap.add_argument("--out-dir", default="benchmarks/results/phase4")
     args = ap.parse_args()
@@ -210,6 +254,25 @@ def main():
         print("\nsklearn / nativo con los mismos hilos:")
         print((fit.xs("sklearn", level="impl") / fit.xs("native", level="impl")).round(2).to_string())
         print("\nAccuracy en test:")
+        print(df.pivot_table(index="n", columns="impl", values="accuracy").round(4).to_string())
+    if "de" in rows:
+        df = pd.DataFrame(rows["de"])
+        df["impl"] = df.impl + "_" + df.cpus.astype(str)
+        tab = df.pivot(index="n", columns="impl", values="ms")
+        print("\nDE, ms por generación de trials:")
+        print(tab.round(3).to_string())
+        if "python_1" in tab:
+            print("\nPython / nativo:")
+            print(tab.drop(columns="python_1").rdiv(tab["python_1"], axis=0).round(1).to_string())
+        print("\nTrials idénticos a los de 1 hilo:", bool(df[df.impl.str.startswith("native")].identical_to_1_thread.all()))
+    if "cv" in rows:
+        df = pd.DataFrame(rows["cv"])
+        tab = df.pivot(index=["n", "impl"], columns="cpus", values="s")
+        print("\nCV 5 folds, segundos por nº de hilos:")
+        print(tab.round(3).to_string())
+        print("\nper_fold / native con los mismos hilos:")
+        print((tab.xs("per_fold", level="impl") / tab.xs("native", level="impl")).round(2).to_string())
+        print("\nAccuracy media de CV:")
         print(df.pivot_table(index="n", columns="impl", values="accuracy").round(4).to_string())
     for part in ("metrics", "knn"):
         if part in rows:
