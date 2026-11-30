@@ -6,7 +6,7 @@ kaleido==0.2.1
 keras>=2.13.1rc0
 numpy
 pandas>=1.5.3
-plotly>=5.15.0
+plotly>=5.15.0,<6
 matplotlib<3.10.0
 mlflow
 pytest-cov
@@ -14,7 +14,7 @@ python-dateutil>=2.8.1
 pytz>=2022.7.1
 scikit-learn>=1.2.1,<=1.5.2
 scipy>=1.10.0
-seaborn==0.12.2
+seaborn==0.13.2
 six>=1.15.0
 sphinx-autoapi
 sphinx-favicon
