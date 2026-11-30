@@ -100,3 +100,24 @@ def test_env_var_forces_fallback():
     out = subprocess.run([sys.executable, "-c", code], env={**os.environ, "MLOPT_NATIVE": "0"},
                          capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "False"
+
+
+@pytest.mark.parametrize("seed", [0, 1])
+@pytest.mark.parametrize("n,n_trials,F,CR", [(3, 7, 0.7, 0.9), (4, 4, 0.5, 0.0), (61, 100, 1.2, 1.0)])
+def test_de_next_matches_python_and_ignores_thread_count(seed, n, n_trials, F, CR):
+    pop = np.random.default_rng(seed).random((n, 6))
+    ref = py.de_next(pop, F, CR, n_trials, seed=seed, gen=3)
+    for t in THREADS:
+        np.testing.assert_array_equal(core.de_next(pop, F, CR, n_trials, seed=seed, gen=3, n_threads=t), ref)
+    assert ref.shape == (n_trials, 6) and ((ref >= 0) & (ref <= 1)).all()
+    # rand/1/bin con r1, r2, r3 distintos (N >= 4): cada trial difiere de su objetivo (jrand)
+    assert n < 4 or ((ref != pop[np.arange(n_trials) % n]).sum(axis=1) >= 1).all()
+
+
+def test_de_next_validates_input():
+    for args in [(np.zeros(5), 0.7, 0.9, 1), (np.zeros((0, 3)), 0.7, 0.9, 1), (np.zeros((4, 3)), 0.7, 1.5, 1),
+                 (np.zeros((4, 3)), 0.7, 0.9, -1)]:
+        with pytest.raises(ValueError):
+            core.de_next(*args, seed=0, gen=0)
+        with pytest.raises(ValueError):
+            py.de_next(*args, seed=0, gen=0)

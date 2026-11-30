@@ -64,6 +64,40 @@ class DifferentialEvolution(SearchAlgorithm):
                 self.pop[i], self.fit[i] = self._trials[k], s
 
 
+class NativeDE(DifferentialEvolution):
+    """
+    Differential Evolution rand/1/bin whose trial generation runs in C++ with OpenMP
+    (``mloptimizer._native.de_next``). Same scheme and selection as ``"de"``; its
+    counter-based RNG gives the same trials for any ``n_threads``. Without the compiled
+    extension it uses the bit-identical Python version.
+
+    Parameters
+    ----------
+    F, CR : float
+        As in :class:`DifferentialEvolution`.
+    n_threads : int, default=0
+        OpenMP threads for the trial generation (0 = OpenMP default).
+    """
+
+    def __init__(self, F=0.7, CR=0.9, n_threads=0):
+        super().__init__(F, CR)
+        self.n_threads = n_threads
+
+    def setup(self, *args, **kwargs):
+        super().setup(*args, **kwargs)
+        self._seed = int(self.rng.integers(2 ** 63))
+        self._gen = 0
+        return self
+
+    def ask(self, n):
+        from mloptimizer import _native
+        if not hasattr(self, "pop"):
+            return super().ask(n)
+        self._gen += 1
+        self._trials = _native.de_next(self.pop, self.F, self.CR, n, self._seed, self._gen, self.n_threads)
+        return [self._decode(u) for u in self._trials]
+
+
 class _Fitness(base.Fitness):
     weights = (1.0,)
 
