@@ -42,7 +42,7 @@ Todas las aceleraciones son reproducibles: la misma semilla da el mismo resultad
   - **Islas MPI en una sola máquina.** Son más lentas que un pool compartido (199 s con 1 isla, 306 s con 4): cada isla tiene sus propios núcleos y no puede ayudar a la que va atrasada. Tienen sentido entre varias máquinas.
   - **`algorithm="native_ga"` de punta a punta.** Su motor es muy rápido, pero el tiempo está en entrenar modelos.
 - **Límites medidos:** con 12 hilos el escalado se queda entre 2.3× y 4.2×, por la CPU híbrida y porque los kernels de métricas están limitados por la memoria (~68 GB/s).
-- **No implementado:** CUDA (no había GPU), DE y KFold nativos.
+- **No implementado:** CUDA (no había GPU). El DE nativo (`algorithm="native_de"`) acelera la generación de trials pero, igual que `native_ga`, no la búsqueda completa. La CV nativa (`forest_cv`) solo se aplica a `HistRandomForestClassifier` con splitters que formen una partición (KFold, StratifiedKFold).
 - **Simplificado:** el segundo objetivo de NSGA-II es un coste calculado sobre el genoma, no el tiempo de entrenamiento medido. `algorithm="ga"` sigue usando DEAP para conservar bit a bit los resultados de la librería original.
 - **Sin probar fuera de esta máquina:** MPI entre varias máquinas y los wheels multiplataforma en GitHub Actions.
 - **Tests que ya fallaban antes:** 9 tests de la suite original (gráficas con pandas/seaborn y keras) siguen fallando por el entorno.
@@ -93,7 +93,7 @@ La presentación se abre con doble clic en [`presentacion/presentacion.html`](pr
 | `n_jobs`, `parallel_granularity` | yes | yes | yes | — |
 | `async_eval` | no | `steady_state`, `random` | — | — |
 | `fidelity` / `surrogate` | yes | yes | no | — |
-| `algorithm="native_ga"`, `HistRandomForestClassifier` | — | yes | no | compiled extension |
+| `algorithm="native_ga"` / `"native_de"`, `HistRandomForestClassifier` (native CV) | — | yes | no | compiled extension |
 | native metrics | yes | yes | yes | compiled extension (falls back to scikit-learn) |
 
 `MLOPT_NATIVE=0` disables the native extension; everything except `HistRandomForestClassifier` keeps working with the pure-Python reference.
