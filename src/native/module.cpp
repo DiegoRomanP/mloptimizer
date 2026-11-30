@@ -117,6 +117,51 @@ carray<int32_t> ga_next(carray<int32_t> pop, carray<double> score, carray<int32_
     return out;
 }
 
+// ---------------------------------------------------------------------------------------
+// 4a. Differential Evolution rand/1/bin trials in the normalized space [0, 1]^d
+// ---------------------------------------------------------------------------------------
+
+carray<double> de_next(carray<double> pop, double F, double CR, int64_t n_trials, uint64_t seed, uint64_t gen,
+                       int n_threads) {
+    if (pop.ndim() != 2) throw std::invalid_argument("pop must be a 2-D array (N x d)");
+    const int64_t n = pop.shape(0), d = pop.shape(1);
+    if (n < 1 || d < 1 || n_trials < 0 || !(CR >= 0.0 && CR <= 1.0))
+        throw std::invalid_argument("need N >= 1, d >= 1, n_trials >= 0 and 0 <= CR <= 1");
+    carray<double> out({n_trials, d});
+    const double* P = pop.data();
+    double* O = out.mutable_data();
+    const int threads = resolve_threads(n_threads);
+    {
+        py::gil_scoped_release release;
+        // Cada trial escribe su propia fila y tiene su propio flujo (seed, gen, k)
+#pragma omp parallel for schedule(static) num_threads(threads)
+        for (int64_t k = 0; k < n_trials; ++k) {
+            CounterRng rng(seed, gen, static_cast<uint64_t>(k));
+            const int64_t i = k % n;
+            int64_t r[3];
+            for (int j = 0; j < 3; ++j) {
+                // Distintos entre sí y del objetivo cuando hay al menos 4 individuos
+                bool clash;
+                do {
+                    r[j] = rng.below(n);
+                    clash = n >= 4 && (r[j] == i || (j > 0 && r[j] == r[0]) || (j > 1 && r[j] == r[1]));
+                } while (clash);
+            }
+            const double* a = P + r[0] * d;
+            const double* b = P + r[1] * d;
+            const double* c = P + r[2] * d;
+            const double* x = P + i * d;
+            const int64_t jrand = rng.below(d);
+            for (int64_t g = 0; g < d; ++g) {
+                const bool take = rng.uniform() < CR || g == jrand;
+                const double m = a[g] + F * (b[g] - c[g]);
+                O[k * d + g] = take ? std::clamp(m, 0.0, 1.0) : x[g];
+            }
+        }
+    }
+    return out;
+}
+
 // Fitness sintético para medir el motor sin entrenar modelos (Rastrigin con signo cambiado).
 carray<double> rastrigin(carray<int32_t> pop, double scale, int n_threads) {
     if (pop.ndim() != 2) throw std::invalid_argument("pop must be a 2-D array (N x d)");
@@ -302,7 +347,11 @@ PYBIND11_MODULE(_core, m) {
           py::arg("sigma"), py::arg("seed"), py::arg("gen"), py::arg("n_threads") = 0,
           "Next generation (elites + tournament, two-point crossover, Gaussian integer mutation). "
           "score is maximized. The result does not depend on n_threads.");
-    m.def("rastrigin", &rastrigin, py::arg("pop"), py::arg("scale") = 100.0, py::arg("n_threads") = 0);
+    m.def("de_next", &de_next, py::arg("pop"), py::arg("F"), py::arg("CR"), py::arg("n_trials"), py::arg("seed"),
+          py::arg("gen"), py::arg("n_threads") = 0,
+          "Differential Evolution rand/1/bin trials (trial k targets row k % N) in [0, 1]^d. "
+          "The result does not depend on n_threads.");
+    m.def("rastrigin",&rastrigin, py::arg("pop"), py::arg("scale") = 100.0, py::arg("n_threads") = 0);
     m.def("accuracy", &accuracy, py::arg("y_true"), py::arg("y_pred"), py::arg("n_threads") = 0);
     m.def("balanced_accuracy", &balanced_accuracy, py::arg("y_true"), py::arg("y_pred"), py::arg("n_threads") = 0);
     m.def("confusion_matrix", &confusion_matrix, py::arg("y_true"), py::arg("y_pred"), py::arg("n_threads") = 0);

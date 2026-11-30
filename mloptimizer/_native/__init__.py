@@ -4,7 +4,7 @@
 ``_core`` when it is built, and the pure-Python reference (:mod:`._fallback`) otherwise.
 ``MLOPT_NATIVE=0`` forces the fallback. ``AVAILABLE`` tells which one is in use.
 
-Functions: ``ga_next``, ``rastrigin``, ``accuracy``, ``balanced_accuracy``,
+Functions: ``ga_next``, ``de_next``, ``rastrigin``, ``accuracy``, ``balanced_accuracy``,
 ``confusion_matrix``, ``mean_error``, ``knn_predict``, ``max_threads``. All take
 ``n_threads`` (0 = OpenMP default) and give the same result for any number of threads.
 """

@@ -14,7 +14,7 @@ from mloptimizer.interfaces.api import GeneticSearch
 
 BOUNDS = (-100, 100)
 DIMS = 4
-ASK_TELL = ["random", "de", "cmaes", "pso", "steady_state", "mu_plus_lambda", "islands", "native_ga"]
+ASK_TELL = ["random", "de", "cmaes", "pso", "steady_state", "mu_plus_lambda", "islands", "native_ga", "native_de"]
 
 
 class Sphere:
@@ -59,7 +59,7 @@ def test_genomes_are_ints_within_bounds(name):
         algo.tell(genomes, [float(-sum(abs(v) for v in g)) for g in genomes])
 
 
-@pytest.mark.parametrize("name", ["de", "cmaes", "pso", "steady_state", "mu_plus_lambda", "islands", "native_ga"])
+@pytest.mark.parametrize("name", ["de", "cmaes", "pso", "steady_state", "mu_plus_lambda", "islands", "native_ga", "native_de"])
 @pytest.mark.parametrize("maximize", [True, False])
 def test_algorithms_beat_random_search(name, maximize):
     sign = 1 if maximize else -1
@@ -149,7 +149,7 @@ def _search(**kw):
     return gs.fit(X, y)
 
 
-@pytest.mark.parametrize("name", ["de", "cmaes", "pso", "steady_state", "random", "mu_plus_lambda", "islands", "native_ga"])
+@pytest.mark.parametrize("name", ["de", "cmaes", "pso", "steady_state", "random", "mu_plus_lambda", "islands", "native_ga", "native_de"])
 def test_genetic_search_with_algorithm(name):
     gs = _search(algorithm=name)
     assert len(gs.populations_) == 8 * 5
@@ -200,6 +200,14 @@ def test_native_ga_same_result_with_python_fallback(monkeypatch):
     native = list(_run("native_ga", seed=2, gens=5)[2][0])
     monkeypatch.setattr(_native, "ga_next", _fallback.ga_next)
     assert list(_run("native_ga", seed=2, gens=5)[2][0]) == native
+
+
+def test_native_de_same_result_with_python_fallback(monkeypatch):
+    from mloptimizer import _native
+    from mloptimizer._native import _fallback
+    native = list(_run("native_de", seed=2, gens=5)[2][0])
+    monkeypatch.setattr(_native, "de_next", _fallback.de_next)
+    assert list(_run("native_de", seed=2, gens=5)[2][0]) == native
 
 
 def test_genetic_algorithms_do_not_share_deap_state():

@@ -7,7 +7,7 @@ import math
 
 import numpy as np
 
-__all__ = ["max_threads", "ga_next", "rastrigin", "accuracy", "balanced_accuracy", "confusion_matrix",
+__all__ = ["max_threads", "ga_next", "de_next", "rastrigin", "accuracy", "balanced_accuracy", "confusion_matrix",
            "mean_error", "knn_predict"]
 
 _MASK = (1 << 64) - 1
@@ -97,6 +97,34 @@ def ga_next(pop, score, low, high, n_elites, tournsize, cxpb, mutpb, indpb, sigm
         _mutate(rng, c2, low, high, mutpb, indpb, sigma)
         out.extend([c1, c2])
     return np.asarray(out[:n], dtype=np.int32).reshape(n, d)
+
+
+def de_next(pop, F, CR, n_trials, seed, gen, n_threads=0):
+    pop = np.ascontiguousarray(pop, dtype=float)
+    if pop.ndim != 2:
+        raise ValueError("pop must be a 2-D array (N x d)")
+    n, d = pop.shape
+    if n < 1 or d < 1 or n_trials < 0 or not 0.0 <= CR <= 1.0:
+        raise ValueError("need N >= 1, d >= 1, n_trials >= 0 and 0 <= CR <= 1")
+    rows = pop.tolist()
+    out = np.empty((n_trials, d))
+    for k in range(n_trials):
+        rng = CounterRng(seed, gen, k)
+        i = k % n
+        r = []
+        for j in range(3):
+            while True:
+                v = rng.below(n)
+                if not (n >= 4 and (v == i or v in r)):
+                    break
+            r.append(v)
+        a, b, c, x = rows[r[0]], rows[r[1]], rows[r[2]], rows[i]
+        jrand = rng.below(d)
+        for g in range(d):
+            take = rng.uniform() < CR or g == jrand
+            m = a[g] + F * (b[g] - c[g])
+            out[k, g] = min(1.0, max(0.0, m)) if take else x[g]
+    return out
 
 
 def rastrigin(pop, scale=100.0, n_threads=0):
