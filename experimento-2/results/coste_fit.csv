@@ -1,0 +1,5 @@
+Modelo,10000,50000
+"HistRF (nativo), 1 hilo",0.31,1.43
+"RF (sklearn), 1 hilo",0.99,5.52
+"XGBoost, 1 hilo",3.23,10.21
+"XGBoost, 12 hilos",38.84,5.9

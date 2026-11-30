@@ -1,0 +1,7 @@
+Bloque,Variante,Semillas,Speedup (media geom.),IC 95 % speedup,p (tiempo),Δ evaluaciones %,Δ bal. acc. test,IC 95 % Δ,p (calidad)
+RF 10k,Mejorado · RF,3,1.11,0.38–3.24,0.7175,-15.3,0.0202,-0.0175 a +0.0578,0.148
+RF 10k,Mejorado · HistRF,3,1.94,1.23–3.07,0.0246,-16.4,0.0191,-0.0138 a +0.0521,0.1299
+XGB 10k,Mejorado · XGB,3,1.48,1.11–1.99,0.0284,-12.7,0.0002,-0.0081 a +0.0086,0.9104
+RF 50k,Mejorado · RF,3,0.89,0.33–2.39,0.6509,-13.9,0.0188,-0.0385 a +0.0760,0.294
+RF 50k,Mejorado · HistRF,3,1.87,0.70–4.98,0.1098,-13.5,0.0115,-0.0287 a +0.0518,0.3435
+RF 50k,Mejorado · RF + multi-fidelidad,3,1.2,0.60–2.41,0.3775,-18.0,0.0176,-0.0434 a +0.0785,0.3407

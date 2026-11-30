@@ -36,6 +36,13 @@ Este repositorio es un fork de [mloptimizer](https://github.com/Caparrini/mlopti
 
 Todas las aceleraciones son reproducibles: la misma semilla da el mismo resultado en secuencial y en paralelo, y los kernels nativos dan resultados idénticos con 1 o 12 hilos.
 
+### Experimentos con datos reales
+
+| Experimento | Datos | Resultado |
+|---|---|---|
+| [`experimento-1`](experimento-1/Results.md) | WDBC (569 filas), réplica de la Tabla 1 del artículo, 10 semillas | Misma calidad, −14 % de evaluaciones, speedup 1.06× (entrenar dura milisegundos) |
+| [`experimento-2`](experimento-2/Results.md) | Covertype (10k y 50k filas), 3 semillas | Igual o mejor calidad en test; 1.94× y 1.87× con `HistRandomForestClassifier`, 1.48× con XGBoost; el RF de sklearn con 50k no ahorra tiempo (0.89×) porque el GA visita bosques más grandes y mejores |
+
 ### Hasta dónde llega
 
 - **Lo que no aceleró:**

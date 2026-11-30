@@ -136,6 +136,22 @@ media de CV coincide (0.950 frente a 0.953 y 0.971 frente a 0.970): el binning g
 cambia los cuantiles, no usa las etiquetas. Con 2000 filas, una prueba previa dio 2.3×, porque
 allí el coste fijo por fold pesa más.
 
+## Validación con datos reales (experimento 2)
+
+Búsqueda completa del artículo (GA 20×11, CV de 5 folds) en Covertype, versión original frente a
+la mejorada, 3 semillas. Detalle en [`experimento-2/Results.md`](../experimento-2/Results.md).
+
+| Bloque | Variante | Speedup | Δ bal. acc. test |
+|---|---|---|---|
+| RF 10k | RF / HistRF | 1.11× / **1.94×** (p = 0.025) | +0.020 / +0.019 |
+| XGB 10k | XGB | **1.48×** (p = 0.028) | +0.000 |
+| RF 50k | RF / HistRF / RF + multi-fidelidad | 0.89× / 1.87× / 1.20× | +0.019 / +0.012 / +0.018 |
+
+Confirma en un caso de uso real lo medido con carga fija: el bosque por histogramas es lo que más
+acelera, y fijar los hilos del modelo evita la sobresuscripción de XGBoost. El RF de sklearn con
+50k filas no acelera porque el GA corregido converge a bosques más grandes (14.8 s por evaluación
+frente a 11.8 s), que son también mejores.
+
 ## Reproducibilidad y verificación
 
 - **Mismo resultado en secuencial y en paralelo.** La misma semilla da los mismos `best_params_`

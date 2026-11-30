@@ -225,6 +225,12 @@ R: CPU híbrida: solo 2 núcleos de rendimiento; desde el tercer hilo entran nú
 **P: ¿Cómo sabes que las métricas están limitadas por memoria?**
 R: Calculé el ancho de banda efectivo: bytes leídos / tiempo, y con 12 hilos da ~68 GB/s, cerca del máximo de la memoria del portátil. Con poco cálculo por byte (accuracy es una comparación y una suma), el cuello es traer los datos, no operar.
 
+**P: ¿Y en un caso real, no en un benchmark?**
+R: Lo validé con la búsqueda completa del artículo sobre Covertype (10k y 50k filas, 3 semillas; `experimento-2/Results.md`). La versión mejorada encuentra modelos iguales o mejores, y es 1.94× y 1.87× más rápida con el bosque nativo y 1.48× con XGBoost, porque fija los hilos y evita la sobresuscripción. Con el RF de sklearn y 50k filas no ahorra tiempo (0.89×): el GA corregido converge a bosques más grandes, que cuestan más y puntúan más. Con WDBC, donde entrenar dura milisegundos, el speedup fue solo 1.06×: Amdahl otra vez.
+
+**P: ¿Hay DE y validación cruzada nativos?**
+R: Sí. `native_de` genera los trials del DE en C++/OpenMP (de 3419 ms a 0.08 ms con 10⁴ trials), pero, como `native_ga`, no acelera la búsqueda completa. `forest_cv` entrena los k folds del bosque en una sola región OpenMP con k·T árboles y hace el binning una sola vez: 1.05× a 1.52× frente a un fit por fold, con la misma accuracy.
+
 ### Sobre MPI
 
 **P: ¿Por qué las islas MPI son más lentas si la comunicación cuesta 0.5 ms?**

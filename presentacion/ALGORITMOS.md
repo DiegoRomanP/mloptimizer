@@ -126,6 +126,8 @@ Es de Storn y Price (1997), variante **rand/1/bin**, con F = 0.7 y CR = 0.9. Par
 
 Es muy bueno en espacios continuos.
 
+**Versión nativa (`"native_de"`).** Genera todos los trials de una generación en una llamada a C++ (`_native.de_next`) con OpenMP. Usa el mismo RNG por contador (semilla, generación, trial), así que el resultado es idéntico con 1 o 12 hilos y con el fallback en Python. Elige r1, r2 y r3 por rechazo en O(1), mientras que el DE en Python arma por cada trial la lista de los otros N−1 índices, en O(N²) por generación. Con 10⁴ trials: 3419 ms en Python, 0.57 ms nativo con 1 hilo y 0.084 ms con 12. Igual que `native_ga`, no acelera la búsqueda completa.
+
 ### 1.8 CMA-ES (`"cmaes"`, no genético)
 
 Es de Hansen (2001) y se considera el estado del arte en optimización continua sin gradiente.
@@ -168,6 +170,7 @@ Es **perfectamente paralela**: no hay dependencias entre muestras.
 | `native_ga` | GA generacional en C++/OpenMP | sí | no |
 | `nsga2` | GA multiobjetivo | sí | no |
 | `de` | Evolución diferencial | sí | no |
+| `native_de` | DE en C++/OpenMP | sí | no |
 | `cmaes` | Estrategia evolutiva con covarianza | sí | no |
 | `pso` | Enjambre | sí | no |
 | `random` | Línea base | no | **sí** |
